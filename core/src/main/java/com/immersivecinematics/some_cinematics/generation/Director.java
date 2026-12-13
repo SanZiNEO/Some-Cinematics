@@ -543,22 +543,30 @@ public final class Director {
         double distance = Math.max(2.1, span * 0.5 + extent * 0.65 / Math.tan(Math.toRadians(25)));
         double angle = subjectAngle(center, preferred, distance);
         double side = angle + direction * RIGHT;
+        double base = switch (mode) {
+            case RIDE -> 14.5;
+            case DUEL -> 11.25;
+            case ENTITY -> 9.5;
+            default -> 5.0;
+        };
+        if (mode == CaptureMode.DUEL && center.distance(player) <= 2) base = 5.0;
+        double scale = Math.max(0.5, durations.sceneSeconds() / base);
         if (mode == CaptureMode.DUEL && center.distance(player) > 2) {
             double axis = player.angle(center);
             double shoulder = axis + direction * RIGHT;
             Point from = player.offset(axis, -1.4, 0.32).offset(shoulder, 0.61, 0);
             Point reverse = center.offset(axis, 0.72 + span * 0.55, 0.3).offset(shoulder, 0.42 + span * 0.43, 0);
-            film("shoulder_master", 3.5, progress -> new View(from, center, 63 - (still ? 2 : 11) * ease((progress - 0.37) / 0.63), 0));
-            film("reverse_player", 2.75, progress -> new View(reverse, player, 52, 0));
+            film("shoulder_master", Math.max(2.0, 3.5 * scale), progress -> new View(from, center, 63 - (still ? 2 : 11) * ease((progress - 0.37) / 0.63), 0));
+            film("reverse_player", Math.max(2.0, 2.75 * scale), progress -> new View(reverse, player, 52, 0));
         }
-        film("subject_" + mode.name().toLowerCase(Locale.ROOT), mode == CaptureMode.RIDE ? 10 : 5, progress -> {
+        film("subject_" + mode.name().toLowerCase(Locale.ROOT), Math.max(2.5, (mode == CaptureMode.RIDE ? 10 : 5) * scale), progress -> {
             double orbit = direction * (progress - 0.5) * (still ? 0.1 : 0.72);
             double lift = Math.min(4, distance * 0.18) * (mode == CaptureMode.DUEL ? 0.25 : 1);
             return new View(center.offset(angle + orbit, distance, lift), center, 50,
                     still || mode != CaptureMode.DUEL ? 0 : direction * 4.5 * (1 - ease(progress / 0.8)));
         });
         if (mode == CaptureMode.ENTITY || mode == CaptureMode.RIDE) {
-            film("subject_detail", 4.5, progress -> {
+            film("subject_detail", Math.max(2.0, 4.5 * scale), progress -> {
                 double rise = (ease((progress + 0.06) / 0.94) - 0.5) * subject.height() * (still ? 0.08 : 0.5);
                 Point eye = center.offset(angle, distance * 0.8, rise).offset(side, (progress - 0.5) * span * (still ? 0.1 : 0.7), 0);
                 return new View(eye, center.lift(rise), 39, 0);
