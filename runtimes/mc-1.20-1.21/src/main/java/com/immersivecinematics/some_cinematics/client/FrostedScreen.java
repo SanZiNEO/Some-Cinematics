@@ -40,12 +40,15 @@ abstract class FrostedScreen extends Screen {
                     frost.resize(bufferWidth, bufferHeight);
                 }
                 RenderSystem.disableBlend();
+                RenderSystem.depthMask(false);
                 frost.process(partialTick);
             } catch (IOException | RuntimeException failure) {
                 unavailable = true;
                 SomeCinematics.LOGGER.warn("Using translucent menu without blur", failure);
             } finally {
                 target.bindWrite(true);
+                RenderSystem.depthMask(true);
+                RenderSystem.clear(256, Minecraft.ON_OSX);
                 RenderSystem.depthFunc(515);
                 RenderSystem.enableDepthTest();
                 RenderSystem.defaultBlendFunc();

@@ -2,6 +2,8 @@ package com.immersivecinematics.some_cinematics.forge;
 
 import com.immersivecinematics.some_cinematics.SomeCinematics;
 import com.immersivecinematics.some_cinematics.client.SomeCinematicsClient;
+import com.immersivecinematics.some_cinematics.client.SurveyClient;
+import net.minecraft.client.Minecraft;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
 import net.minecraftforge.client.event.RegisterClientCommandsEvent;
@@ -17,7 +19,16 @@ public final class SomeCinematicsForgeClient {
 
     @SubscribeEvent
     public static void onClientSetup(FMLClientSetupEvent event) {
-        event.enqueueWork(SomeCinematicsClient::init);
+        event.enqueueWork(() -> {
+            SomeCinematicsClient.init();
+            SomeCinematicsForge.receiver = SurveyClient::receive;
+            SurveyClient.connect(request -> {
+                var connection = Minecraft.getInstance().getConnection();
+                if (connection == null || !SomeCinematicsForge.CHANNEL.isRemotePresent(connection.getConnection())) return false;
+                SomeCinematicsForge.CHANNEL.sendToServer(request);
+                return true;
+            });
+        });
     }
 
     @SubscribeEvent

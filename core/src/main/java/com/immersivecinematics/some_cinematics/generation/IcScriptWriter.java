@@ -67,7 +67,7 @@ public final class IcScriptWriter {
             if (duration <= 0.0) {
                 throw new IllegalArgumentException("shot.duration must be positive: " + shotId);
             }
-            boolean follow = shotId.startsWith("life_") || shotId.startsWith("subject_");
+            boolean follow = shot.family().startsWith("life_") || shot.family().startsWith("subject_");
             cameraClips.add(cameraClip(shot, startTime, follow ? anchor : null));
             startTime += duration;
         }
@@ -85,7 +85,7 @@ public final class IcScriptWriter {
         meta.addProperty("hold_at_end", false);
         meta.addProperty("block_keyboard", false);
         meta.addProperty("block_mouse", false);
-        meta.addProperty("block_mob_ai", false);
+        meta.addProperty("block_mob_ai", true);
         meta.addProperty("pause_when_game_paused", true);
         meta.add("screen_layers", screenLayers());
 
@@ -101,10 +101,16 @@ public final class IcScriptWriter {
         if (title != null) {
             JsonArray captions = new JsonArray();
             double elapsed = 0;
+            String previous = "";
             for (Shot shot : shots) {
                 String label = shot.caption();
-                if (elapsed == 0 && !title.isBlank()) label = label == null ? title : title + "  ·  " + label;
-                if (label != null && !label.isBlank()) captions.add(titleClip(label, elapsed, Math.min(4, shot.duration())));
+                boolean primary = elapsed == 0 && !title.isBlank();
+                if (primary) label = title;
+                label = label == null ? "" : label.strip().replaceFirst("[。．.]+$", "");
+                if (!label.isBlank() && !label.equals(previous)) {
+                    captions.add(titleClip(label, elapsed, Math.min(primary ? 5 : 4, shot.duration()), primary));
+                }
+                previous = label;
                 elapsed += shot.duration();
             }
             if (captions.size() > 0) {
@@ -124,13 +130,17 @@ public final class IcScriptWriter {
         return GSON.toJson(root);
     }
 
-    private static JsonObject titleClip(String title, double startTime, double duration) {
+    private static JsonObject titleClip(String title, double startTime, double duration, boolean primary) {
         JsonObject objects = new JsonObject();
         objects.add("layer_type", constant("subtitle"));
         objects.add("text", constant(title));
-        objects.add("font_scale", constant(1.45));
+        int units = title.codePoints().map(code -> code > 255 ? 2 : 1).sum();
+        double maximum = primary ? 16.7 : 5.0;
+        objects.add("font_scale", constant(Math.min(maximum, 168.0 / Math.max(1, units))));
         objects.add("x", constant(0.5));
-        objects.add("y", constant(0.68));
+        objects.add("y", constant(0.72));
+        objects.add("anchor_x", constant(0.5));
+        objects.add("anchor_y", constant(0.5));
         JsonArray keys = new JsonArray();
         for (double fraction : new double[]{0, 0.22, 0.72, 1}) {
             JsonObject key = new JsonObject();

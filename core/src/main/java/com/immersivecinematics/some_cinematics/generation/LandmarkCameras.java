@@ -2,6 +2,7 @@ package com.immersivecinematics.some_cinematics.generation;
 
 import com.immersivecinematics.some_cinematics.analysis.BiomeEdges;
 import com.immersivecinematics.some_cinematics.analysis.Buildings;
+import com.immersivecinematics.some_cinematics.analysis.Location;
 import com.immersivecinematics.some_cinematics.analysis.Relief;
 import com.immersivecinematics.some_cinematics.analysis.RiverAxis;
 import com.immersivecinematics.some_cinematics.analysis.Terrain;
@@ -21,6 +22,7 @@ final class LandmarkCameras {
     private final Point player;
     private final Map<String, String> labels;
     private final double aspect;
+    private final boolean letterbox;
     private final boolean still;
     private final int direction;
     private final long seed;
@@ -30,6 +32,7 @@ final class LandmarkCameras {
         this.player = player;
         this.labels = labels;
         aspect = Math.max(0.5, request.aspect());
+        letterbox = request.letterbox();
         still = request.reducedMotion();
         this.direction = direction;
         this.seed = seed;
@@ -50,7 +53,7 @@ final class LandmarkCameras {
                     building.topY(), building.length(), building.width(), building.yaw(), building.score());
         }
         for (var structure : terrain.structures()) structure(results, structure);
-        for (var route : BiomeEdges.find(terrain)) glide(results, route);
+        if (!enclosed) for (var route : BiomeEdges.find(terrain)) glide(results, route);
     }
 
     private void structure(List<Candidate> results, Terrain.Structure structure) {
@@ -74,45 +77,68 @@ final class LandmarkCameras {
             }
         }
         if (focus == null) return;
-        double low = Math.max(structure.minY(), focus.y() - 8);
-        double top = Math.min(structure.maxY() + 1, focus.y() + 12);
-        frame(results, "structure", CaptureMode.STRUCTURE, "structure:" + structure.id(), focus.x(), focus.z(), low, top,
+        frame(results, "structure", CaptureMode.STRUCTURE, "structure:" + structure.id(), centerX, centerZ,
+                structure.minY(), structure.maxY() + 1.0,
                 Math.max(width, depth), Math.min(width, depth), width > depth ? Math.PI / 2 : 0, 0.95);
+    }
+
+    void distant(List<Candidate> results, Location site) {
+        if (site.structure()) {
+            frame(results, "distantStructure", CaptureMode.STRUCTURE, site.key(), site.centerX(), site.centerZ(),
+                    site.centerY() - site.height() / 2, site.centerY() + site.height() / 2,
+                    site.length(), site.width(), site.angle(), site.score());
+        } else {
+            Point center = new Point(site.centerX(), site.centerY(), site.centerZ());
+            double angle = site.angle();
+            double run = still ? 3 : 12;
+            results.add(new Candidate("distantBiome", place(center), CaptureMode.BIOME, text(site.key()), 0.6 + site.score(), progress -> {
+                Point eye = center.offset(angle, (progress - 0.5) * run, 10.5 - progress * (still ? 0.25 : 2.5));
+                return new View(eye, eye.offset(angle, 24, -5 + progress), 63, 0);
+            }));
+        }
     }
 
     private void frame(List<Candidate> results, String family, CaptureMode category, String label, double centerX,
                        double centerZ, double base, double top, double length, double width, double axis, double score) {
         double height = Math.max(2, top - base);
-        Point center = new Point(centerX, base + height * 0.57, centerZ);
+        Point center = new Point(centerX, base + height * 0.5, centerZ);
         String place = place(center);
         var random = new SplittableRandom(seed ^ place.hashCode());
         double lens = still ? 51 : random.nextDouble(43, 56);
-        double extent = Math.max(height, length / aspect);
-        double fullDistance = 0.6 * extent / Math.tan(Math.toRadians(lens * 0.5)) + 0.45 * width;
-        double distance = Math.min(terrain.radius() * 0.85, Math.max(5, fullDistance));
-        double arc = (still ? 0.08 : Math.min(0.85, 16 / distance)) * direction;
+        var box = new Framing.Box(length, width, height, axis);
+        for (double fill : new double[]{0.94, 0.75, 0.5}) {
+            String scale = fill > 0.9 ? "Near" : fill > 0.6 ? "Medium" : "Wide";
+            composeExterior(results, family + scale, category, label, center, place, box, score, lens, fill, random);
+        }
+    }
+
+    private void composeExterior(List<Candidate> results, String family, CaptureMode category, String label, Point center,
+                                 String place, Framing.Box box, double score, double lens, double fill, SplittableRandom random) {
         double best = Double.NEGATIVE_INFINITY;
         DoubleFunction<View> chosen = null;
-        boolean tower = family.equals("tower");
-        boolean lateral = family.equals("bridge") || family.equals("ridge") || length > width * 2.1;
+        boolean lateral = box.length() > box.width() * 2.1;
+        boolean distant = family.startsWith("distant");
         for (int index = 0; index < 16; index++) {
-            double angle = axis + index * Math.PI / 8;
-            double lift = Math.max(0.8, 0.32 * height + 0.13 * distance);
-            Point origin = center.offset(angle, distance, lift);
+            double angle = box.axis() + index * Math.PI / 8;
+            double elevation = random.nextDouble(0.14, 0.36);
+            double distance = Framing.distance(box, angle, elevation, lens, aspect, letterbox, fill);
+            if (!Double.isFinite(distance) || distance > 384) continue;
+            double arc = (still ? 0.06 : Math.min(0.46, 14 / distance)) * direction;
             DoubleFunction<View> path = progress -> {
-                double swing = arc * (progress - 0.5);
-                double rise = tower && !still ? (progress - 0.5) * 0.55 * height : 0;
-                Point eye = lateral ? origin.offset(angle + Math.PI / 2, swing * distance, 0)
-                        : center.offset(angle + swing, distance, lift + rise);
-                return new View(eye, center.lift(rise * 0.45), lens, 0);
+                double yaw = angle + arc * (progress - 0.5);
+                double tilt = elevation + (family.startsWith("tower") && !still ? 0.14 * (progress - 0.5) : 0);
+                double radius = Framing.distance(box, yaw, tilt, lens, aspect, letterbox, fill);
+                Point eye = center.offset(yaw, radius * Math.cos(tilt), radius * Math.sin(tilt));
+                return new View(eye, center, lens, 0);
             };
-            if (!usable(path)) continue;
-            double viewScore = Math.abs(Math.sin(angle - axis)) * (lateral ? 0.7 : 0.15) + random.nextDouble(0.32);
-            Point summit = center.lift(0.43 * height);
+            if (!distant && !usable(path, true)) continue;
+            Point origin = path.apply(0.5).eye();
+            double viewScore = Math.abs(Math.sin(angle - box.axis())) * (lateral ? 0.7 : 0.15) + random.nextDouble(0.32);
+            Point summit = center.lift(0.5 * box.height());
             for (int sample = 1; sample < 8; sample++) {
                 Point probe = origin.mix(summit, sample / 10.0);
                 var column = at(probe);
-                if (column == null || column.canopy() > probe.y()) viewScore -= 0.42;
+                if (column != null && column.canopy() > probe.y()) viewScore -= 0.42;
             }
             if (viewScore > best) {
                 best = viewScore;
@@ -181,9 +207,15 @@ final class LandmarkCameras {
     }
 
     private boolean usable(DoubleFunction<View> path) {
+        return usable(path, false);
+    }
+
+    private boolean usable(DoubleFunction<View> path, boolean exterior) {
         for (int step = 0; step <= 10; step++) {
             Point eye = path.apply(step / 10.0).eye();
+            if (terrain.enclosed() && !terrain.clear(eye.x(), eye.y(), eye.z())) return false;
             var column = at(eye);
+            if (exterior && column == null && Math.hypot(eye.x() - player.x(), eye.z() - player.z()) > terrain.radius()) continue;
             if (column == null || eye.y() < Math.max(column.canopy(), column.water()) + 0.6
                     || !column.sky() && column.ceiling() > column.surface() && eye.y() > column.ceiling() - 0.4) return false;
         }

@@ -21,7 +21,7 @@ public class CameraCenterReporterMixin {
     @Inject(method = "tick", at = @At("HEAD"), cancellable = true, remap = false)
     private void someCinematics$suppressLocalCameraCenter(CallbackInfo callbackInfo) {
         PlaybackInstance top = CameraManager.INSTANCE.activeInstance();
-        if (top == null || top.isEditorDriven() || !IcLocalPlayback.owns(top.scriptId(), top.instanceId())) {
+        if (top == null || top.isEditorDriven() || IcLocalPlayback.followsCamera() || !IcLocalPlayback.owns(top.scriptId(), top.instanceId())) {
             return;
         }
         releaseIfNeeded();

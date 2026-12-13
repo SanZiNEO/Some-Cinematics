@@ -11,6 +11,25 @@ final class GlideRail {
     private final List<Point> points = new ArrayList<>();
     private final double[] distance;
 
+    GlideRail(List<Point> route) {
+        points.add(route.get(0));
+        for (int index = 1; index + 1 < route.size(); index++) {
+            Point corner = route.get(index);
+            Point before = route.get(index - 1), after = route.get(index + 1);
+            Point entry = corner.mix(before, 0.45 / Math.max(1, corner.distance(before)));
+            Point exit = corner.mix(after, 0.45 / Math.max(1, corner.distance(after)));
+            for (int step = 0; step <= 4; step++) {
+                double progress = step / 4.0;
+                points.add(entry.mix(corner, progress).mix(corner.mix(exit, progress), progress));
+            }
+        }
+        points.add(route.get(route.size() - 1));
+        distance = new double[points.size()];
+        for (int index = 1; index < points.size(); index++) {
+            distance[index] = distance[index - 1] + points.get(index - 1).distance(points.get(index));
+        }
+    }
+
     GlideRail(List<RiverAxis.Point> route, boolean reverse) {
         distance = new double[route.size()];
         for (int index = 0; index < route.size(); index++) {

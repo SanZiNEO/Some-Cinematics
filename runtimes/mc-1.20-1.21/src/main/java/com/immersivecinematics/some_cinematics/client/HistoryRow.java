@@ -42,7 +42,9 @@ final class HistoryRow {
     }
 
     private static String technique(Entry entry) {
-        String family = entry.take().shots().get(0).id().split("_", 2)[0];
+        String family = entry.take().shots().get(0).family().split("_", 2)[0].replaceFirst("(Near|Medium|Wide)$", "");
+        if (family.equals("distantCaveStructure")) family = "distantStructure";
+        if (family.equals("distantCave")) family = "cave";
         String key = family.startsWith("river") ? "river" : family.startsWith("shore") ? "shore"
                 : family.startsWith("lake") ? "lake" : family.startsWith("portrait") ? "portrait" : family;
         String label = "some_cinematics.shot." + key;

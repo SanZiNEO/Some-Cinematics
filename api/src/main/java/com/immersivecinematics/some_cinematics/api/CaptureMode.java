@@ -25,5 +25,7 @@ public enum CaptureMode {
     RIVER,
     SHORE,
     LAKE,
-    PORTRAIT
+    PORTRAIT,
+    STILL,
+    CAVE
 }

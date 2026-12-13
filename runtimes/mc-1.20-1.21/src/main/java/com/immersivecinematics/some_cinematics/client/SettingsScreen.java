@@ -10,13 +10,14 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
 
 public final class SettingsScreen extends FrostedScreen {
-    private enum Page { CAPTURE, MORE, PREFERENCES, AUTO, CAMERA }
+    private enum Page { CAPTURE, MORE, PREFERENCES, AUTO, CAMERA, TIMING }
     private final CaptureSettings settings;
     private final Consumer<CaptureMode> capture;
     private final Runnable history;
     private Page page = Page.CAPTURE;
     private int left, top, span, rowHeight, cursor, footer;
     private EditBox idleEdit, radiusEdit, seedEdit;
+    private EditBox introEdit, travelEdit, tourEdit, deathEdit, respawnEdit, afkEdit, sceneEdit;
     private Component error;
 
     public SettingsScreen(CaptureSettings settings, Consumer<CaptureMode> capture, Runnable history) {
@@ -57,6 +58,7 @@ public final class SettingsScreen extends FrostedScreen {
             }
             case AUTO -> automatic();
             case CAMERA -> camera();
+            case TIMING -> timing();
         }
         action(left + span - 68, footer, 68, 19, SettingsLabels.text("done"), Style.TEXT, () -> false, this::closeMenu);
         if (page != Page.CAPTURE && page != Page.PREFERENCES) {
@@ -119,6 +121,7 @@ public final class SettingsScreen extends FrostedScreen {
         cursor += rowHeight;
         toggleAt(left, half, "auto.sleep", () -> settings.sleep, value -> settings.sleep = value);
         toggleAt(right, half, "auto.rival", () -> settings.rival, value -> settings.rival = value);
+        link("timing", Page.TIMING);
     }
 
     private void camera() {
@@ -138,6 +141,16 @@ public final class SettingsScreen extends FrostedScreen {
         seedEdit.setHint(SettingsLabels.text("seed.hint"));
     }
 
+    private void timing() {
+        introEdit = field("intro", Integer.toString(settings.introSeconds), 3);
+        travelEdit = field("travel", Integer.toString(settings.travelSeconds), 3);
+        tourEdit = field("tour", Integer.toString(settings.tourSeconds), 3);
+        deathEdit = field("death", Integer.toString(settings.deathSeconds), 3);
+        respawnEdit = field("respawn", Integer.toString(settings.respawnSeconds), 3);
+        afkEdit = field("afk_segment", Integer.toString(settings.afkSegmentSeconds), 3);
+        sceneEdit = field("scene", Integer.toString(settings.sceneSeconds), 3);
+    }
+
     private EditBox field(String key, String value, int maxLength) {
         var field = new EditBox(font, left + span / 2 - 6, cursor + 2, span / 2, 17, SettingsLabels.text(key));
         field.setMaxLength(maxLength);
@@ -148,7 +161,12 @@ public final class SettingsScreen extends FrostedScreen {
     }
 
     private boolean apply() {
-        if (page != Page.CAMERA) return true;
+        if (page == Page.CAMERA) return applyCamera();
+        if (page == Page.TIMING) return applyTiming();
+        return true;
+    }
+
+    private boolean applyCamera() {
         String key = "idle";
         try {
             int seconds = Integer.parseInt(idleEdit.getValue());
@@ -161,6 +179,45 @@ public final class SettingsScreen extends FrostedScreen {
             settings.idleSeconds = seconds;
             settings.radius = radius;
             settings.lockedSeed = seed;
+            settings.save();
+            error = null;
+            return true;
+        } catch (NumberFormatException invalid) {
+            error = SettingsLabels.text("error." + key);
+            return false;
+        }
+    }
+
+    private boolean applyTiming() {
+        String key = "intro";
+        try {
+            int intro = Integer.parseInt(introEdit.getValue());
+            if (intro < 60 || intro > 120) throw new NumberFormatException();
+            key = "travel";
+            int travel = Integer.parseInt(travelEdit.getValue());
+            if (travel < 8 || travel > 40) throw new NumberFormatException();
+            key = "tour";
+            int tour = Integer.parseInt(tourEdit.getValue());
+            if (tour < 20 || tour > 90) throw new NumberFormatException();
+            key = "death";
+            int death = Integer.parseInt(deathEdit.getValue());
+            if (death < 5 || death > 15) throw new NumberFormatException();
+            key = "respawn";
+            int respawn = Integer.parseInt(respawnEdit.getValue());
+            if (respawn < 3 || respawn > 8) throw new NumberFormatException();
+            key = "afk_segment";
+            int afk = Integer.parseInt(afkEdit.getValue());
+            if (afk < 15 || afk > 60) throw new NumberFormatException();
+            key = "scene";
+            int scene = Integer.parseInt(sceneEdit.getValue());
+            if (scene < 8 || scene > 30) throw new NumberFormatException();
+            settings.introSeconds = intro;
+            settings.travelSeconds = travel;
+            settings.tourSeconds = tour;
+            settings.deathSeconds = death;
+            settings.respawnSeconds = respawn;
+            settings.afkSegmentSeconds = afk;
+            settings.sceneSeconds = scene;
             settings.save();
             error = null;
             return true;
@@ -183,7 +240,7 @@ public final class SettingsScreen extends FrostedScreen {
 
     @Override public void onClose() {
         if (page == Page.MORE) show(Page.CAPTURE);
-        else if (page == Page.AUTO || page == Page.CAMERA) {
+        else if (page == Page.AUTO || page == Page.CAMERA || page == Page.TIMING) {
             if (error == null && !apply()) return;
             error = null;
             page = Page.PREFERENCES;
@@ -203,6 +260,15 @@ public final class SettingsScreen extends FrostedScreen {
             graphics.drawString(font, SettingsLabels.text("idle"), left + 9, idleEdit.getY() + 4, INK, false);
             graphics.drawString(font, SettingsLabels.text("radius"), left + 9, radiusEdit.getY() + 4, INK, false);
             graphics.drawString(font, SettingsLabels.text("seed"), left + 9, seedEdit.getY() + 4, INK, false);
+            if (error != null) graphics.drawString(font, error, left + 9, cursor + 3, 0xffffb2a3, false);
+        } else if (page == Page.TIMING) {
+            graphics.drawString(font, SettingsLabels.text("intro"), left + 9, introEdit.getY() + 4, INK, false);
+            graphics.drawString(font, SettingsLabels.text("travel"), left + 9, travelEdit.getY() + 4, INK, false);
+            graphics.drawString(font, SettingsLabels.text("tour"), left + 9, tourEdit.getY() + 4, INK, false);
+            graphics.drawString(font, SettingsLabels.text("death"), left + 9, deathEdit.getY() + 4, INK, false);
+            graphics.drawString(font, SettingsLabels.text("respawn"), left + 9, respawnEdit.getY() + 4, INK, false);
+            graphics.drawString(font, SettingsLabels.text("afk_segment"), left + 9, afkEdit.getY() + 4, INK, false);
+            graphics.drawString(font, SettingsLabels.text("scene"), left + 9, sceneEdit.getY() + 4, INK, false);
             if (error != null) graphics.drawString(font, error, left + 9, cursor + 3, 0xffffb2a3, false);
         } else if (page == Page.CAPTURE || page == Page.AUTO && !settings.auto) {
             var hint = SettingsLabels.text(page == Page.CAPTURE ? "hint" : "manual_only");

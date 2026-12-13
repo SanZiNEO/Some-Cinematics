@@ -23,7 +23,7 @@ final class LocationCatalog {
 
     LocationCatalog(ClientLevel level, int centerX, int centerZ, int radius) {
         for (String biome : ids("biome")) label("biome", biome);
-        for (String kind : List.of("house", "tower", "bridge", "complex", "mountain", "ridge", "valley")) {
+        for (String kind : List.of("house", "tower", "bridge", "complex", "mountain", "ridge", "valley", "cave")) {
             labels.put(kind, I18n.get("some_cinematics.shot." + kind));
         }
         var server = Minecraft.getInstance().getSingleplayerServer();

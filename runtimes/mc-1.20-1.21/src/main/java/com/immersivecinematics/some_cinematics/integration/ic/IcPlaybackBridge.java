@@ -49,7 +49,7 @@ public final class IcPlaybackBridge implements PlaybackObserver {
         instanceId = UUID.randomUUID().toString();
         take = next;
         world = level;
-        IcLocalPlayback.claim(take.scriptId(), instanceId);
+        IcLocalPlayback.claim(take.scriptId(), instanceId, take.needsCameraCenter());
         modifier.begin(next, level);
         boolean accepted = false;
         try {

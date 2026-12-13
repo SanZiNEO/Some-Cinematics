@@ -15,6 +15,16 @@ public record Take(CaptureRequest request, String scriptId, String json, List<Sh
         return shots.get(shots.size() - 1).id();
     }
 
+    public boolean needsCameraCenter() {
+        for (Shot shot : shots) {
+            if (shot.family().startsWith("distant")) return true;
+            for (var frame : shot.frames()) {
+                if (Math.hypot(frame.x() - request.x(), frame.z() - request.z()) > request.radius() + 1) return true;
+            }
+        }
+        return false;
+    }
+
     public CaptureRequest.Motion exitMotion() {
         var frames = shots.get(shots.size() - 1).frames();
         return CaptureRequest.Motion.between(frames.get(frames.size() - 2), frames.get(frames.size() - 1));
@@ -22,8 +32,8 @@ public record Take(CaptureRequest request, String scriptId, String json, List<Sh
 
     public String recentShots() {
         var recent = new java.util.ArrayList<>(List.of(request.previous().split(",")));
-        shots.forEach(shot -> recent.add(shot.id()));
+        shots.forEach(shot -> recent.add(shot.family()));
         recent.removeIf(String::isBlank);
-        return String.join(",", recent.subList(Math.max(0, recent.size() - 6), recent.size()));
+        return String.join(",", recent.subList(Math.max(0, recent.size() - 12), recent.size()));
     }
 }

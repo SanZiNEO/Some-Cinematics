@@ -21,6 +21,8 @@ import net.minecraft.world.phys.Vec3;
 import java.util.List;
 
 final class IcCameraModifier implements CameraModifier {
+    private static final double SEEK_SECONDS = 0.5;
+
     private final LiveCamera solver = new LiveCamera();
     private Take take;
     private ClientLevel world;
@@ -29,6 +31,7 @@ final class IcCameraModifier implements CameraModifier {
     private CameraState output;
     private double lastTime;
     private boolean failed;
+    private long lastCorrectionWarn;
 
     void begin(Take next, ClientLevel level) {
         clear();
@@ -68,7 +71,7 @@ final class IcCameraModifier implements CameraModifier {
             if (lane.state() == original && time == lastTime) return output != null;
             String id = lane.clip().scriptClipId();
             if (id == null) return false;
-            if (!id.equals(clipId) || time < lastTime) solver.reset();
+            if (!id.equals(clipId) || time < lastTime || time - lastTime > SEEK_SECONDS) solver.reset();
             clipId = id;
             original = lane.state();
             lastTime = time;
@@ -91,6 +94,10 @@ final class IcCameraModifier implements CameraModifier {
             }
         }
         if (shot == null) return null;
+        if (IcLocalPlayback.followsCamera() && !world.hasChunkAt(net.minecraft.core.BlockPos.containing(original.position()))) {
+            solver.reset();
+            return null;
+        }
         List<CameraFrame> frames = shot.frames();
         int next = 1;
         while (next < frames.size() - 1 && frames.get(next).time() < local) next++;
@@ -98,19 +105,26 @@ final class IcCameraModifier implements CameraModifier {
         double weight = Math.max(0, Math.min(1, (local - before.time()) / (after.time() - before.time())));
         Vec3 target = new Vec3(before.targetX(), before.targetY(), before.targetZ()).lerp(
                 new Vec3(after.targetX(), after.targetY(), after.targetZ()), weight);
+        Vec3 scripted = new Vec3(before.x(), before.y(), before.z()).lerp(
+                new Vec3(after.x(), after.y(), after.z()), weight);
         Vec3 forward = Vec3.directionFromRotation(original.pitch(), original.yaw());
         Vec3 right = Vec3.directionFromRotation(0, original.yaw() + 90);
         var mode = take.request().intent().mode();
-        if (mode == CaptureMode.ENTITY || mode == CaptureMode.RIDE || clipId.startsWith("life_")) {
-            Vec3 scripted = new Vec3(before.x(), before.y(), before.z()).lerp(new Vec3(after.x(), after.y(), after.z()), weight);
-            target = target.add(original.position().subtract(scripted));
-        }
-        boolean portrait = clipId.startsWith("portrait") || clipId.startsWith("subject_") || clipId.startsWith("life_")
-                || clipId.startsWith("shoulder_") || clipId.startsWith("reverse_");
-        boolean reveal = clipId.startsWith("reveal_") && local < Math.min(1.1, shot.duration() * 0.28);
-        Vec3 eye = solver.correct(world, original.position(), forward, right, target, portrait, reveal, time);
+        boolean anchored = shot.family().startsWith("life_") || mode == CaptureMode.ENTITY || mode == CaptureMode.RIDE;
+        Vec3 anchorShift = anchored ? original.position().subtract(scripted) : Vec3.ZERO;
+        if (anchored) target = target.add(anchorShift);
+        boolean portrait = shot.family().startsWith("portrait") || shot.family().startsWith("subject_")
+                || shot.family().startsWith("life_") || shot.family().startsWith("shoulder_")
+                || shot.family().startsWith("reverse_");
+        boolean reveal = shot.family().startsWith("reveal_") && local < Math.min(1.1, shot.duration() * 0.28);
+        Vec3 eye = solver.correct(world, shot, local, anchorShift, anchored, original.position(),
+                forward, right, target, portrait, reveal, time);
         if (eye == null || eye.distanceToSqr(target) < (portrait ? 0.64 : 0.16)) {
-            failed = true;
+            long now = System.currentTimeMillis();
+            if (now - lastCorrectionWarn > 5000) {
+                lastCorrectionWarn = now;
+                SomeCinematics.LOGGER.debug("Live camera skipped an unready shot {}", clipId);
+            }
             return null;
         }
         if (eye.equals(original.position())) return null;

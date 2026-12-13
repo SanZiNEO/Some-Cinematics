@@ -1,6 +1,8 @@
 package com.immersivecinematics.some_cinematics.generation;
 
 import com.immersivecinematics.some_cinematics.analysis.Terrain;
+import com.immersivecinematics.some_cinematics.analysis.Location;
+import com.immersivecinematics.some_cinematics.analysis.Tunnels;
 import com.immersivecinematics.some_cinematics.analysis.Waterways;
 import com.immersivecinematics.some_cinematics.api.CaptureMode;
 
@@ -37,7 +39,7 @@ public final class Director {
         boolean water() { return category == CaptureMode.RIVER || category == CaptureMode.SHORE || category == CaptureMode.LAKE; }
         boolean matches(CaptureMode filter) {
             return category == filter || filter == CaptureMode.WATER && water()
-                    || filter == CaptureMode.BIOME && category == CaptureMode.EDGE;
+                    || filter == CaptureMode.BIOME && (category == CaptureMode.EDGE || category == CaptureMode.CAVE && label != null);
         }
     }
 
@@ -59,13 +61,18 @@ public final class Director {
     private final List<String> recent;
     private final Set<String> shown = new HashSet<>();
     private final Map<String, String> labels;
+    private final List<Location> sites;
+    private final DurationProfile durations;
     private CaptureRequest.Motion incoming;
 
-    private Director(CaptureRequest request, Terrain terrain, Map<String, String> labels) {
+    private Director(CaptureRequest request, Terrain terrain, Map<String, String> labels, List<Location> sites,
+                     DurationProfile durations) {
         this.request = request;
         this.mode = request.intent().mode();
         this.terrain = terrain;
         this.labels = labels;
+        this.sites = sites;
+        this.durations = durations;
         this.still = request.reducedMotion();
         this.bearing = Math.toRadians(request.yaw());
         this.player = new Point(request.x(), request.y() + request.eyeHeight() * 0.82, request.z());
@@ -98,31 +105,43 @@ public final class Director {
     }
 
     public static Take generate(CaptureRequest request, Terrain terrain, Map<String, String> labels) {
-        return new Director(request, terrain, labels).compose();
+        return generate(request, terrain, labels, List.of());
+    }
+
+    public static Take generate(CaptureRequest request, Terrain terrain, Map<String, String> labels, List<Location> sites) {
+        return generate(request, terrain, labels, sites, DurationProfile.DEFAULT);
+    }
+
+    public static Take generate(CaptureRequest request, Terrain terrain, Map<String, String> labels,
+                                List<Location> sites, DurationProfile durations) {
+        return new Director(request, terrain, labels, sites,
+                durations == null ? DurationProfile.DEFAULT : durations).compose();
     }
 
     private Take compose() {
         switch (mode) {
             case ENTITY, RIDE, GROUP, DUEL -> filmSubject(request.subject());
-            case DREAM, RESPAWN, SLEEP -> returnToPlayer(mode == CaptureMode.DREAM ? 3.5 : 1.4);
+            case DREAM -> returnToPlayer(Math.min(3.5, durations.respawnSeconds()));
+            case RESPAWN -> returnToPlayer(durations.respawnSeconds());
+            case SLEEP -> returnToPlayer(1.4);
             default -> {
                 scout();
                 switch (mode) {
                     case DIMENSION_INTRO -> {
-                        introduction();
+                        introduction(durations.introSeconds());
                         returnToPlayer(2.75);
                     }
-                    case WORLD_INTRO, TRAVEL -> {
-                        select(false, option -> true, mode == CaptureMode.TRAVEL ? 3.5 : 5.75);
-                        returnToPlayer(mode == CaptureMode.TRAVEL ? 2.25 : 3.75);
+                    case WORLD_INTRO -> {
+                        worldIntro(durations.introSeconds());
+                        returnToPlayer(3.75);
                     }
-                    case TOUR -> {
-                        for (int index = 0; index < 4; index++) {
-                            if (!select(false, option -> option.category != CaptureMode.PORTRAIT && !shown.contains(option.place), 5.5 + index * 0.75)) break;
-                        }
-                        if (shots.isEmpty()) select(false, option -> true, 5.5);
+                    case TRAVEL -> {
+                        travel(durations.travelSeconds());
+                        returnToPlayer(2.25);
                     }
+                    case TOUR -> tour(durations.tourSeconds());
                     case MANUAL, AFK, DEATH -> montage();
+                    case BUILDING, STRUCTURE -> exteriorPreview();
                     default -> preview();
                 }
             }
@@ -132,39 +151,143 @@ public final class Director {
         return new Take(request, id, json, shots);
     }
 
-    private void introduction() {
-        select(false, option -> option.matches(CaptureMode.BIOME), 4.75);
-        if (!select(false, option -> option.matches(CaptureMode.STRUCTURE), 4.5)) {
-            select(false, option -> option.matches(CaptureMode.BUILDING), 4.5);
+    private void introduction(double target) {
+        double budget = Math.max(4.0, target - 2.75);
+        if (candidates.stream().anyMatch(option -> option.family.startsWith("distant"))) {
+            if (!select(false, option -> !option.family.startsWith("distant") && option.category != CaptureMode.PORTRAIT, 3.25)) {
+                film("arrival_home", 3.25, ignored -> new View(player, player.offset(bearing, 5, 0), 65, 0));
+            }
+            budget -= 3.25;
+            var locations = new HashSet<String>();
+            for (int index = 0; budget > 1.25 && index < 32; index++) {
+                if (budget < 4.0) break;
+                boolean structure = index % 2 == 1;
+                double duration = Math.min(budget, Math.min(9.0, Math.max(4.5, budget / 3.0)));
+                Predicate<Candidate> fresh = option -> option.family.startsWith("distant") && !shown.contains(option.place)
+                        && !locations.contains(option.label);
+                boolean selected = select(false, option -> fresh.test(option)
+                                && (option.category == CaptureMode.STRUCTURE) == structure, duration)
+                        || select(false, fresh, duration)
+                        || select(false, option -> option.category != CaptureMode.PORTRAIT, duration);
+                if (!selected) break;
+                budget -= duration;
+                String caption = shots.get(shots.size() - 1).caption();
+                if (caption != null) locations.add(caption);
+            }
+            fillRemainder(budget);
+            return;
         }
-        if (shots.size() < 2 && !select(false, option -> option.matches(CaptureMode.BIOME) && !shown.contains(option.place), 4.25)) {
-            select(false, option -> !shown.contains(option.place) && option.category != CaptureMode.PORTRAIT, 4.25);
+        for (int index = 0; budget > 1.25 && index < 32; index++) {
+            if (budget < 4.0) break;
+            double duration = Math.min(budget, Math.min(9.0, Math.max(4.5, budget / 3.0)));
+            boolean selected = select(false, option -> option.category != CaptureMode.PORTRAIT
+                    && !shown.contains(option.place), duration)
+                    || select(false, option -> option.category != CaptureMode.PORTRAIT, duration);
+            if (!selected) break;
+            budget -= duration;
         }
+        fillRemainder(budget);
         if (shots.isEmpty()) select(false, option -> true, 4.5);
     }
 
-    private void preview() {
-        for (int index = 0; index < 3; index++) {
-            if (!select(mode == CaptureMode.PORTRAIT, option -> option.matches(mode) && !shown.contains(option.place), 5.75)) break;
+    private void worldIntro(double target) {
+        double budget = Math.max(4.0, target - 3.75);
+        for (int index = 0; budget > 1.25 && index < 32; index++) {
+            if (budget < 4.0) break;
+            double duration = Math.min(budget, Math.min(10.0, Math.max(4.5, budget / 3.0)));
+            boolean selected = select(false, option -> option.category != CaptureMode.PORTRAIT
+                    && !shown.contains(option.place), duration)
+                    || select(false, option -> option.category != CaptureMode.PORTRAIT, duration);
+            if (!selected) break;
+            budget -= duration;
         }
+        fillRemainder(budget);
+        if (shots.isEmpty()) select(false, option -> true, 5.75);
+    }
+
+    private void travel(double target) {
+        double budget = Math.max(3.0, target - 2.25);
+        for (int index = 0; budget > 1.25 && index < 8; index++) {
+            if (budget < 3.0) break;
+            double duration = Math.min(budget, Math.min(14.0, Math.max(4.0, budget / 2.0)));
+            boolean selected = select(false, option -> !shown.contains(option.place), duration)
+                    || select(false, option -> true, duration);
+            if (!selected) break;
+            budget -= duration;
+        }
+        fillRemainder(budget);
+        if (shots.isEmpty()) select(false, option -> true, 4.0);
+    }
+
+    private void tour(double target) {
+        double budget = Math.max(5.0, target);
+        for (int index = 0; budget > 1.25 && index < 32; index++) {
+            if (budget < 3.5) break;
+            double duration = Math.min(budget, Math.min(9.0, Math.max(4.0, budget / 5.0)));
+            boolean selected = select(false, option -> option.category != CaptureMode.PORTRAIT
+                    && !shown.contains(option.place), duration)
+                    || select(false, option -> option.category != CaptureMode.PORTRAIT, duration);
+            if (!selected) break;
+            budget -= duration;
+        }
+        fillRemainder(budget);
+        if (shots.isEmpty()) select(false, option -> true, 5.5);
+    }
+
+    private void exteriorPreview() {
+        var best = candidates.stream().filter(option -> option.matches(mode)).max(Comparator.comparingDouble(this::rank))
+                .orElseThrow(() -> new NoSubject(mode));
+        for (String size : List.of("Wide", "Medium", "Near")) {
+            select(false, option -> option.matches(mode) && option.place.equals(best.place) && option.family.endsWith(size), 4.5);
+        }
+        if (shots.isEmpty()) throw new NoSubject(mode);
+    }
+
+    private void preview() {
+        double budget = Math.max(5.0, durations.sceneSeconds());
+        for (int index = 0; budget > 1.25 && index < 16; index++) {
+            if (budget < 3.5) break;
+            double duration = Math.min(budget, Math.min(8.0, Math.max(4.0, budget / 3.0)));
+            boolean selected = select(mode == CaptureMode.PORTRAIT, option -> !shown.contains(option.place)
+                    && (mode == CaptureMode.STILL || option.matches(mode)), duration)
+                    || select(mode == CaptureMode.PORTRAIT,
+                    option -> mode == CaptureMode.STILL || option.matches(mode), duration);
+            if (!selected) break;
+            budget -= duration;
+        }
+        fillRemainder(budget);
         if (shots.isEmpty()) throw new NoSubject(mode);
     }
 
     private void montage() {
         boolean idle = mode == CaptureMode.AFK;
+        double target = idle ? durations.afkSegmentSeconds()
+                : mode == CaptureMode.DEATH ? durations.deathSeconds() : durations.sceneSeconds();
         var rhythm = random("rhythm");
-        int count = idle ? rhythm.nextInt(1, 4) : rhythm.nextInt(2, 4);
+        int count = Math.max(1, Math.min(4, (int) Math.round(target / (idle ? 7.0 : 4.0))));
         double portraitChance = switch (request.preference()) {
             case PORTRAIT -> 0.8;
             case BALANCED -> 0.44;
             case SCENERY -> 0.12;
         };
+        double budget = target;
         for (int index = 0; index < count; index++) {
             boolean portrait = rhythm.nextDouble() < portraitChance
                     || !idle && index == count - 1 && request.preference() != CaptureRequest.Preference.SCENERY
-                    && shots.stream().noneMatch(shot -> shot.id().startsWith("portrait"));
-            double seconds = count == 1 ? rhythm.nextDouble(10, 15) : idle ? rhythm.nextDouble(5.75, 9) : rhythm.nextDouble(3.5, 5.75);
-            if (!select(portrait, option -> !shown.contains(option.place), Math.round(seconds * 4) / 4.0)) break;
+                    && shots.stream().noneMatch(shot -> shot.family().startsWith("portrait"));
+            double seconds = count == 1 ? budget : idle ? rhythm.nextDouble(5.75, 9) : rhythm.nextDouble(3.5, 5.75);
+            seconds = Math.min(seconds, budget);
+            seconds = Math.floor(seconds * 4) / 4.0;
+            if (seconds < 2.5) break;
+            if (!select(portrait, option -> !shown.contains(option.place), seconds)) break;
+            budget -= seconds;
+        }
+    }
+
+    private void fillRemainder(double budget) {
+        if (budget <= 0.5) return;
+        if (!select(false, option -> option.category != CaptureMode.PORTRAIT, budget)) {
+            select(false, option -> true, budget);
         }
     }
 
@@ -187,7 +310,19 @@ public final class Director {
             return rank(option) + bonus + random("theme" + shots.size() + theme).nextDouble(1.45);
         })).orElseThrow();
         shown.add(chosen.place);
-        film(chosen.family + "_" + chosen.place, duration, chosen.path, chosen.label);
+        boolean hold = switch (mode) {
+            case STILL -> true;
+            case BUILDING, STRUCTURE -> chosen.family.endsWith("Medium");
+            case DIMENSION_INTRO -> shots.size() % 2 == 0;
+            case TOUR -> shots.size() == 1;
+            case AFK, MANUAL -> random("hold" + shots.size()).nextDouble() < (still ? 0.65 : mode == CaptureMode.AFK ? 0.33 : 0.15);
+            default -> false;
+        };
+        String name = chosen.family + "_" + chosen.place;
+        if (hold) {
+            View fixed = chosen.path.apply(0.5);
+            film(name + "_still", duration, ignored -> fixed, chosen.label);
+        } else film(name, duration, chosen.path, chosen.label);
         return true;
     }
 
@@ -197,7 +332,7 @@ public final class Director {
             String past = recent.get(index);
             double weight = 1.0 / (recent.size() - index);
             if (past.startsWith(option.family + "_")) score -= 3.4 * weight;
-            if (past.contains("_" + option.place + "_")) score -= 4 * weight;
+            if (past.contains("_" + option.place)) score -= 4 * weight;
             if (option.water() && (past.startsWith("river") || past.startsWith("lake") || past.startsWith("shore"))) score -= 1.5 * weight;
         }
         return score;
@@ -209,7 +344,7 @@ public final class Director {
 
     private void scout() {
         Terrain.Column home = column(player);
-        boolean enclosed = home != null && !home.sky() && (home.ceiling() < request.y() + 14 || home.surface() > request.y() + 16);
+        boolean enclosed = terrain.enclosed() || home != null && !home.sky() && (home.ceiling() < request.y() + 14 || home.surface() > request.y() + 16);
         for (int sector = 0; sector < 24; sector++) {
             double angle = bearing + sector * Math.PI / 12;
             for (double radius : new double[]{2.25, 4, 8, terrain.radius() * 0.42, terrain.radius() * 0.77}) {
@@ -232,7 +367,13 @@ public final class Director {
             }
         }
         if (!enclosed) for (var route : Waterways.find(terrain)) water(route);
-        new LandmarkCameras(terrain, player, labels, request, direction, segmentSeed).collect(candidates, enclosed);
+        var cameras = new LandmarkCameras(terrain, player, labels, request, direction, segmentSeed);
+        cameras.collect(candidates, enclosed);
+        for (Location site : sites) {
+            if (site.route().isEmpty()) cameras.distant(candidates, site);
+            else distantPassage(site);
+        }
+        if (enclosed || mode == CaptureMode.CAVE || home != null && !home.sky()) tunnels();
         if (request.subject() != null && (mode == CaptureMode.AFK || mode == CaptureMode.MANUAL)) {
             var subject = request.subject();
             Point center = new Point(subject.centerX(), subject.centerY(), subject.centerZ());
@@ -242,7 +383,72 @@ public final class Director {
             add("life", place, false, 1.1, progress -> new View(center.offset(angle, distance, 0.45)
                     .offset(angle + RIGHT * direction, (progress - 0.5) * (still ? 0.3 : 1.6), 0), center, 46, 0));
         }
-        if (candidates.isEmpty()) add("hold", "home", false, 0, progress -> new View(player, player.offset(bearing, 5, 0), 65, 0));
+        if (candidates.isEmpty()) {
+            if (terrain.enclosed() && !terrain.clear(player.x, player.y, player.z)) throw new NoSubject(mode);
+            add("hold", "home", false, 0, progress -> new View(player, player.offset(bearing, 5, 0), 65, 0));
+        }
+    }
+
+    private void tunnels() {
+        int index = 0;
+        for (var tunnel : terrain.tunnels(player.x, player.y, player.z)) {
+            String place = "t" + index++;
+            var path = passage(tunnel.points(), place);
+            var middle = column(path.apply(0.5).eye());
+            String label = middle == null || middle.biome() == null ? null : biomeLabel(middle.biome());
+            candidates.add(new Candidate("cave", place, CaptureMode.CAVE, label, 1.25 + tunnel.score(), path));
+            if (mode == CaptureMode.EDGE) {
+                var start = column(path.apply(0).eye());
+                var end = column(path.apply(1).eye());
+                if (start != null && end != null && start.biome() != null && end.biome() != null && !start.biome().equals(end.biome())) {
+                    candidates.add(new Candidate("cave", place, CaptureMode.EDGE,
+                            biomeLabel(start.biome()) + " / " + biomeLabel(end.biome()), tunnel.score(), path));
+                }
+            }
+        }
+    }
+
+    private String biomeLabel(String id) {
+        return labels.getOrDefault("biome:" + id, id.substring(id.indexOf(':') + 1).replace('_', ' '));
+    }
+
+    private void distantPassage(Location site) {
+        String place = "c" + Integer.toUnsignedString(site.key().hashCode(), 36);
+        var path = passage(site.route(), place);
+        if (!site.structure()) {
+            candidates.add(new Candidate("distantCave", place, CaptureMode.BIOME, biomeLabel(site.id()), 0.6 + site.score(), path));
+            return;
+        }
+        Point center = new Point(site.centerX(), site.centerY(), site.centerZ());
+        var box = new Framing.Box(site.length(), site.width(), site.height(), site.angle());
+        for (double fill : new double[]{0.94, 0.75, 0.5}) {
+            String scale = fill > 0.9 ? "Near" : fill > 0.6 ? "Medium" : "Wide";
+            candidates.add(new Candidate("distantCaveStructure" + scale, place, CaptureMode.STRUCTURE,
+                    labels.getOrDefault(site.key(), site.id()), site.score(), progress -> {
+                Point eye = path.apply(progress).eye();
+                double distance = center.distance(eye);
+                double elevation = Math.asin((eye.y - center.y) / distance);
+                double coverage = Framing.coverage(box, center.angle(eye), elevation, 90, request.aspect(), request.letterbox(), distance);
+                double lens = Math.toDegrees(2 * Math.atan(coverage / fill));
+                return new View(eye, center, Math.max(20, Math.min(100, lens)), 0);
+            }));
+        }
+    }
+
+    private DoubleFunction<View> passage(List<Tunnels.Point> points, String place) {
+        var rail = new GlideRail(points.stream().map(point -> new Point(point.x(), point.y(), point.z())).toList());
+        double travel = Math.min(still ? 6 : 20, Math.max(0, rail.length() - 2.5));
+        double start = random("cave" + place).nextDouble() * Math.max(0, rail.length() - travel - 3);
+        return progress -> {
+            double position = start + progress * travel;
+            Point eye = rail.at(position);
+            Point near = rail.at(position + 1.4);
+            Point far = rail.at(position + 5);
+            Point focus = near.mix(far, 0.62);
+            if (eye.distance(focus) < 0.8) focus = near;
+            if (Math.hypot(focus.x - eye.x, focus.z - eye.z) < 0.08) focus = focus.offset(bearing, 0.1, 0);
+            return new View(eye, focus, 68, 0);
+        };
     }
 
     private boolean openLine(double angle, double radius) {
@@ -254,6 +460,12 @@ public final class Director {
     }
 
     private void add(String family, String place, boolean portrait, double score, DoubleFunction<View> path) {
+        if (terrain.enclosed()) {
+            for (int step = 0; step <= 16; step++) {
+                Point eye = path.apply(step / 16.0).eye();
+                if (!terrain.clear(eye.x, eye.y, eye.z)) return;
+            }
+        }
         candidates.add(new Candidate(family, place, portrait ? CaptureMode.PORTRAIT : CaptureMode.TOUR, null, score, path));
     }
 
@@ -379,8 +591,9 @@ public final class Director {
     private void returnToPlayer(double duration) {
         Point end = new Point(request.x(), request.y() + request.eyeHeight(), request.z());
         var bed = request.subject();
-        Point start = bed == null ? end.offset(bearing, still ? -1.4 : -4.2, still ? 0.35 : 1.7)
+        Point desired = bed == null ? end.offset(bearing, still ? -1.4 : -4.2, still ? 0.35 : 1.7)
                 : new Point(bed.centerX(), bed.centerY() + 1.35, bed.centerZ()).offset(bearing, -1.1, 0);
+        Point start = terrain.enclosed() && bed == null ? clearReturn(end, desired) : desired;
         double pitch = Math.toRadians(request.pitch());
         film("return_home", duration, progress -> {
             double settle = 1 - Math.pow(1 - progress, 2);
@@ -388,6 +601,16 @@ public final class Director {
             Point look = end.offset(bearing, Math.cos(pitch) * 8, -Math.sin(pitch) * 8);
             return new View(eye, player.mix(look, ease((progress + 0.14) / 0.94)), 59 + 11 * progress, 0);
         });
+    }
+
+    private Point clearReturn(Point end, Point desired) {
+        Point clear = end;
+        for (int step = 1; step <= 24; step++) {
+            Point probe = end.mix(desired, step / 24.0);
+            if (!terrain.clear(probe.x, probe.y, probe.z)) break;
+            clear = probe;
+        }
+        return clear;
     }
 
     private static CameraFrame sample(DoubleFunction<View> path, double fraction, double duration, double previousYaw) {
@@ -404,7 +627,7 @@ public final class Director {
     }
 
     private void film(String name, double duration, DoubleFunction<View> path, String caption) {
-        int steps = (int) Math.ceil(duration * 5);
+        int steps = name.endsWith("_still") ? 1 : (int) Math.ceil(duration * (name.startsWith("cave_") || name.startsWith("distantCave") ? 20 : 5));
         List<CameraFrame> frames = new ArrayList<>(steps + 1);
         double previousYaw = request.yaw();
         for (int index = 0; index <= steps; index++) {
@@ -413,8 +636,8 @@ public final class Director {
             previousYaw = frame.yaw();
         }
         incoming = CaptureRequest.Motion.between(frames.get(steps - 1), frames.get(steps));
-        String id = name + "_" + shots.size() + (direction > 0 ? "_r" : "_l");
-        shots.add(new Shot(id, duration, frames, caption));
-        recent.add(id);
+        String id = "shot_" + shots.size();
+        shots.add(new Shot(id, duration, frames, caption, name));
+        recent.add(name);
     }
 }

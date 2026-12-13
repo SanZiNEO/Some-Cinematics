@@ -8,11 +8,14 @@
     "${mod_author}"
   ],
   "license": "${license}",
-  "environment": "client",
+  "environment": "*",
   "mixins": [
     "some_cinematics.mixins.json"
   ],
   "entrypoints": {
+    "main": [
+      "com.immersivecinematics.some_cinematics.fabric.SomeCinematicsFabric"
+    ],
     "client": [
       "com.immersivecinematics.some_cinematics.fabric.client.SomeCinematicsFabricClient"
     ]

@@ -2,6 +2,7 @@ package com.immersivecinematics.some_cinematics.world;
 
 import com.immersivecinematics.some_cinematics.analysis.Terrain;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Map;
 import java.util.Objects;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -31,6 +32,10 @@ public final class SceneSampler {
     private final LocationCatalog catalog;
     private final Map<BlockState, Integer> materials = new java.util.IdentityHashMap<>();
     private final boolean underground;
+    private final CaveBounds bounds;
+    private final BitSet air = new BitSet();
+    private final int tunnelRadius;
+    private static final int TUNNEL_HEIGHT = 33;
     private final int[] offsetXValues;
     private final int[] offsetZValues;
     private int nextColumn;
@@ -46,9 +51,11 @@ public final class SceneSampler {
         this.centerX = Mth.floor(originValue.x);
         this.centerZ = Mth.floor(originValue.z);
         this.originY = originValue.y;
-        this.terrainBuilder = Terrain.builder(centerX, centerZ, radius);
+        this.bounds = CaveBounds.of(level);
         this.catalog = landmarks ? new LocationCatalog(level, centerX, centerZ, radius) : null;
         this.underground = level.dimensionType().hasCeiling() || belowSurface(level, centerX, centerZ, originY);
+        this.terrainBuilder = Terrain.builder(centerX, centerZ, radius).enclosed(underground);
+        this.tunnelRadius = landmarks && (underground || roofAbove(level, origin)) ? Math.min(28, radius) : 0;
         Offsets offsets = buildOffsets(radius);
         this.offsetXValues = offsets.offsetXValues();
         this.offsetZValues = offsets.offsetZValues();
@@ -60,6 +67,16 @@ public final class SceneSampler {
                 level.getMinBuildHeight()) > originY + 16;
     }
 
+    private static boolean roofAbove(ClientLevel level, Vec3 origin) {
+        var position = BlockPos.containing(origin);
+        if (!level.hasChunkAt(position)) return false;
+        for (int offset = 2; offset <= 16; offset++) {
+            var state = level.getBlockState(position.above(offset));
+            if (state.blocksMotion() && !state.is(BlockTags.LEAVES)) return true;
+        }
+        return false;
+    }
+
     public Map<String, String> labels() { return catalog == null ? Map.of() : catalog.labels(); }
 
     public boolean advance(int maxColumns, long budgetNanos) {
@@ -69,8 +86,8 @@ public final class SceneSampler {
         if (maxColumns <= 0 || budgetNanos <= 0) {
             return false;
         }
-        int minBuildHeight = level.getMinBuildHeight();
-        int maxBuildHeight = level.getMaxBuildHeight();
+        int minBuildHeight = bounds.bottom();
+        int maxBuildHeight = bounds.top();
         int highestBlockY = Math.max(minBuildHeight, maxBuildHeight - 1);
         int originBlockY = Mth.clamp(Mth.floor(originY), minBuildHeight, highestBlockY);
         BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
@@ -92,6 +109,7 @@ public final class SceneSampler {
         if (nextColumn >= offsetXValues.length) {
             if (catalog != null && !catalog.ready() && catalogWait++ < 5) return false;
             if (catalog != null) catalog.finish(terrainBuilder);
+            if (!air.isEmpty()) terrainBuilder.volume(originBlockY - TUNNEL_HEIGHT / 2, tunnelRadius * 2 + 1, TUNNEL_HEIGHT, air);
             terrain = terrainBuilder.build();
         }
         return terrain != null;
@@ -114,14 +132,25 @@ public final class SceneSampler {
         int chunkX = worldX >> 4;
         int chunkZ = worldZ >> 4;
         LevelChunk chunk = level.getChunkSource().getChunk(chunkX, chunkZ, ChunkStatus.FULL, false);
-        if (chunk == null) {
+        if (chunk == null || !bounds.contains(originY)) {
             return null;
         }
         int localX = worldX & 15;
         int localZ = worldZ & 15;
         int absentTopBlockY = minBuildHeight - 1;
-        int worldSurfaceTopBlock = heightmapTop(chunk, Heightmap.Types.WORLD_SURFACE, localX, localZ, absentTopBlockY);
         int motionTopBlock = heightmapTop(chunk, Heightmap.Types.MOTION_BLOCKING, localX, localZ, absentTopBlockY);
+        if (tunnelRadius > 0 && Math.abs(worldX - centerX) <= tunnelRadius && Math.abs(worldZ - centerZ) <= tunnelRadius) {
+            int width = tunnelRadius * 2 + 1;
+            int cell = (worldZ - centerZ + tunnelRadius) * width + worldX - centerX + tunnelRadius;
+            int limit = level.dimensionType().hasCeiling() ? maxBuildHeight : Math.min(motionTopBlock, maxBuildHeight);
+            for (int layer = 0; layer < TUNNEL_HEIGHT; layer++) {
+                int height = originBlockY - TUNNEL_HEIGHT / 2 + layer;
+                if (height >= minBuildHeight && height < limit && blockAt(chunk, probe, worldX, height, worldZ).isAir()) {
+                    air.set(layer * width * width + cell);
+                }
+            }
+        }
+        int worldSurfaceTopBlock = heightmapTop(chunk, Heightmap.Types.WORLD_SURFACE, localX, localZ, absentTopBlockY);
         int searchTopBlockY = Math.max(worldSurfaceTopBlock, motionTopBlock);
         searchTopBlockY = Math.min(maxBuildHeight - 1, Math.max(absentTopBlockY, searchTopBlockY));
 
@@ -190,7 +219,7 @@ public final class SceneSampler {
         for (int blockY = layerBlockY - 1; blockY >= lowestFloorBlockY; blockY--) {
             BlockState below = blockAt(chunk, probe, worldX, blockY, worldZ);
             if (underground && water == Terrain.DRY && below.getFluidState().is(FluidTags.WATER)) water = blockY + 1;
-            if (below.blocksMotion()) {
+            if (below.blocksMotion() || underground && !below.getFluidState().isEmpty()) {
                 if (underground && catalog != null) {
                     built = materials.computeIfAbsent(below, SceneSampler::material);
                     glow = below.getLightEmission();

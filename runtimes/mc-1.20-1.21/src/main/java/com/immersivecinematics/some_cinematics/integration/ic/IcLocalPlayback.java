@@ -4,15 +4,17 @@ public final class IcLocalPlayback {
 
     private static String claimedScriptId;
     private static String claimedInstanceId;
+    private static boolean followsCamera;
 
     private IcLocalPlayback() {}
 
-    public static synchronized void claim(String scriptId, String instanceId) {
+    public static synchronized void claim(String scriptId, String instanceId, boolean remote) {
         if (!isExactPair(scriptId, instanceId)) {
             return;
         }
         claimedScriptId = scriptId;
         claimedInstanceId = instanceId;
+        followsCamera = remote;
     }
 
     public static synchronized void release(String scriptId, String instanceId) {
@@ -24,7 +26,10 @@ public final class IcLocalPlayback {
         }
         claimedScriptId = null;
         claimedInstanceId = null;
+        followsCamera = false;
     }
+
+    public static synchronized boolean followsCamera() { return followsCamera; }
 
     public static synchronized boolean owns(String scriptId, String instanceId) {
         return isExactPair(scriptId, instanceId)
