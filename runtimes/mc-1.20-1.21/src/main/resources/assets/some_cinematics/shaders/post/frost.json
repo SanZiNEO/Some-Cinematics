@@ -1,0 +1,19 @@
+{
+  "targets": ["frost"],
+  "passes": [
+    {
+      "name": "blur", "intarget": "minecraft:main", "outtarget": "frost",
+      "uniforms": [
+        {"name": "BlurDir", "values": [1.0, 0.0]},
+        {"name": "Radius", "values": [8.0]}
+      ]
+    },
+    {
+      "name": "blur", "intarget": "frost", "outtarget": "minecraft:main",
+      "uniforms": [
+        {"name": "BlurDir", "values": [0.0, 1.0]},
+        {"name": "Radius", "values": [8.0]}
+      ]
+    }
+  ]
+}
