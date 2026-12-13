@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "${mod_id}",
+  "version": "${version}",
+  "name": "${mod_display_name}",
+  "description": "${description}",
+  "authors": [
+    "${mod_author}"
+  ],
+  "license": "${license}",
+  "environment": "client",
+  "mixins": [
+    "some_cinematics.mixins.json"
+  ],
+  "entrypoints": {
+    "client": [
+      "com.immersivecinematics.some_cinematics.fabric.client.SomeCinematicsFabricClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=${fabric_loader_version}",
+    "minecraft": "=${minecraft_version}",
+    "java": ">=${java_version}",
+    "fabric-api": "*",
+    "immersive_cinematics": ">=${ic_version}"
+  }
+}

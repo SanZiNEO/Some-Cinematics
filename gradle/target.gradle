@@ -1,0 +1,85 @@
+import groovy.json.JsonSlurper
+
+def repoDir = projectDir.parentFile.parentFile
+def shared = new Properties()
+new File(repoDir, 'gradle.properties').withReader('UTF-8') { shared.load(it) }
+def matrix = new JsonSlurper().parse(new File(repoDir, 'targets.json'))
+def target = matrix.targets[projectDir.name]
+def runtimeDir = new File(repoDir, "runtimes/${target.runtime}/src/main")
+
+project.version = shared.version
+project.group = shared.group
+project.description = shared.description
+ext.minecraft_version = target.mc
+ext.java_version = target.jdk
+ext.ic_dependency = "maven.modrinth:immersivecinematics:${ic_release}"
+
+base {
+    archivesName = "${shared.mod_name}-${projectDir.name}"
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(target.jdk)
+    withSourcesJar()
+}
+
+sourceSets {
+    main {
+        java {
+            srcDir new File(repoDir, 'api/src/main/java')
+            srcDir new File(repoDir, 'core/src/main/java')
+            srcDir new File(runtimeDir, 'java')
+        }
+        resources.srcDir new File(runtimeDir, 'resources')
+    }
+}
+
+repositories {
+    mavenCentral()
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'Modrinth'
+                url = 'https://api.modrinth.com/maven'
+            }
+        }
+        filter {
+            includeVersion 'maven.modrinth', 'immersivecinematics', project.ic_release
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release.set(target.jdk)
+}
+
+processResources {
+    def tokens = [
+        version: project.version,
+        mod_id: shared.mod_id,
+        mod_display_name: shared.mod_display_name,
+        mod_author: shared.mod_author,
+        license: shared.license,
+        description: shared.description,
+        minecraft_version: target.mc,
+        java_version: target.jdk,
+        ic_version: shared.ic_version
+    ]
+    if (target.loader == 'fabric') {
+        tokens.fabric_loader_version = project.fabric_loader_version
+    } else if (target.loader == 'forge') {
+        tokens.forge_loader_version_range = project.forge_loader_version_range
+        tokens.forge_version_range = project.forge_version_range
+    }
+    inputs.properties(tokens)
+    filesMatching(['META-INF/mods.toml', 'fabric.mod.json', 'pack.mcmeta']) {
+        expand tokens
+    }
+}
+
+tasks.withType(Jar).configureEach {
+    from(new File(repoDir, 'LICENSE')) {
+        rename { "LICENSE_${shared.mod_name}" }
+    }
+}
