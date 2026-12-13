@@ -1,0 +1,2 @@
+rootProject.name = 'some_cinematics'
+include 'api', 'core'
