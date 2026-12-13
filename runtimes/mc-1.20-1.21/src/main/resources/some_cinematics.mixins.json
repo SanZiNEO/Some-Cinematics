@@ -1,0 +1,24 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.immersivecinematics.some_cinematics.mixin",
+  "refmap": "some_cinematics.refmap.json",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [],
+  "client": [
+    "scene.WorldLoadMixin",
+    "scene.PositionMixin",
+    "scene.RespawnMixin",
+    "scene.LoadingScreenMixin",
+    "scene.DeathCameraMixin",
+    "ic.CameraManagerMixin",
+    "ic.ServerPlaybackReceiptObserverMixin",
+    "ic.PlaybackLedgerMixin",
+    "ic.CameraCenterReporterMixin",
+    "input.MouseHandlerMixin",
+    "input.KeyboardHandlerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
