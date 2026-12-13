@@ -1,0 +1,29 @@
+package com.immersivecinematics.some_cinematics.generation;
+
+import java.util.List;
+
+public record Take(CaptureRequest request, String scriptId, String json, List<Shot> shots) {
+    public Take {
+        shots = List.copyOf(shots);
+    }
+
+    public double duration() {
+        return shots.stream().mapToDouble(Shot::duration).sum();
+    }
+
+    public String lastShot() {
+        return shots.get(shots.size() - 1).id();
+    }
+
+    public CaptureRequest.Motion exitMotion() {
+        var frames = shots.get(shots.size() - 1).frames();
+        return CaptureRequest.Motion.between(frames.get(frames.size() - 2), frames.get(frames.size() - 1));
+    }
+
+    public String recentShots() {
+        var recent = new java.util.ArrayList<>(List.of(request.previous().split(",")));
+        shots.forEach(shot -> recent.add(shot.id()));
+        recent.removeIf(String::isBlank);
+        return String.join(",", recent.subList(Math.max(0, recent.size() - 6), recent.size()));
+    }
+}
