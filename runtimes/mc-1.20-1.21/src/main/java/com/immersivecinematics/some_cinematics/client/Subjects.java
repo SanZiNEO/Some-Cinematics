@@ -1,6 +1,7 @@
 package com.immersivecinematics.some_cinematics.client;
 
 import com.immersivecinematics.some_cinematics.api.CaptureMode;
+import com.immersivecinematics.some_cinematics.generation.CaptureRequest;
 import com.immersivecinematics.some_cinematics.generation.CaptureRequest.Subject;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -51,11 +52,18 @@ final class Subjects {
         }
         if (mode == CaptureMode.GROUP) {
             AABB box = player.getBoundingBox();
+            var members = new java.util.ArrayList<CaptureRequest.Member>();
+            members.add(member(player));
             for (var other : player.clientLevel.players()) {
                 if (other != player && other.isAlive() && !other.isSpectator() && !other.isInvisibleTo(player)
-                        && player.distanceToSqr(other) <= 144 && player.hasLineOfSight(other)) box = box.minmax(other.getBoundingBox());
+                        && player.distanceToSqr(other) <= 144 && player.hasLineOfSight(other)) {
+                    box = box.minmax(other.getBoundingBox());
+                    members.add(member(other));
+                }
             }
-            return frame(null, box, player.getYRot());
+            Vec3 center = box.getCenter();
+            return new Subject(null, center.x, center.y, center.z, center.x, center.y, center.z,
+                    box.getXsize(), box.getYsize(), box.getZsize(), player.getYRot(), members);
         }
         if (mode == CaptureMode.RIDE && passenger(player)) {
             Entity vehicle = player.getVehicle();
@@ -71,6 +79,10 @@ final class Subjects {
         }
         if (target == null || !player.hasLineOfSight(target)) return null;
         return frame(target, target.getBoundingBox(), target.getYRot());
+    }
+
+    private static CaptureRequest.Member member(Entity entity) {
+        return new CaptureRequest.Member(entity.getX(), entity.getY(), entity.getZ(), entity.getBbWidth(), entity.getBbHeight());
     }
 
     private static double presence(Entity entity) {

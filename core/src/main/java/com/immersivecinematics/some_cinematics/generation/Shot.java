@@ -1,21 +1,23 @@
 package com.immersivecinematics.some_cinematics.generation;
 
+import com.google.gson.JsonObject;
 import java.util.List;
 import java.util.Objects;
 
-public record Shot(String id, double duration, List<CameraFrame> frames, String caption, String family) {
+public record Shot(String id, double duration, List<CameraFrame> frames, String caption, String family, Rig rig) {
+    public enum Source { WORLD, PLAYER, ENTITY, TANGENT, REVERSE, MANUAL }
 
-    public Shot(String id, double duration, List<CameraFrame> frames) {
-        this(id, duration, frames, null, id);
-    }
-
-    public Shot(String id, double duration, List<CameraFrame> frames, String caption) {
-        this(id, duration, frames, caption, id);
+    public record Rig(Source origin, Source focus, JsonObject geometry, JsonObject timing) {
+        public Rig {
+            Objects.requireNonNull(origin);
+            Objects.requireNonNull(focus);
+        }
     }
 
     public Shot {
         Objects.requireNonNull(id, "id");
-        if (family == null || family.isBlank()) family = id;
+        Objects.requireNonNull(family);
+        Objects.requireNonNull(rig);
         frames = List.copyOf(frames);
     }
 }

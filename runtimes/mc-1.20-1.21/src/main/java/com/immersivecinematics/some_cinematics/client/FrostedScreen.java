@@ -64,7 +64,7 @@ abstract class FrostedScreen extends Screen {
         super.removed();
     }
 
-    enum Style { TEXT, TAB, ROW, MAIN, TOGGLE, DELETE }
+    enum Style { TEXT, TAB, ROW, MAIN, TILE, TOGGLE, DELETE }
 
     Button action(int left, int top, int width, int height, Component label, Style style, BooleanSupplier state, Runnable task) {
         return addRenderableWidget(new MenuButton(left, top, width, height, label, style, state, task));
@@ -84,15 +84,16 @@ abstract class FrostedScreen extends Screen {
             int left = getX(), right = left + width, middle = getY() + height / 2;
             boolean hover = active && isHoveredOrFocused(), selected = state.getAsBoolean();
             boolean primary = style == Style.MAIN;
-            boolean row = style == Style.ROW || style == Style.TOGGLE || primary;
-            if (primary || hover) graphics.fill(left, getY(), right, getY() + height,
-                    primary ? (hover ? 0xffffe6c8 : WARM) : 0x20ffffff);
+            boolean tile = style == Style.TILE;
+            boolean row = style == Style.ROW || style == Style.TOGGLE || primary || tile;
+            if (primary || tile || hover) graphics.fill(left, getY(), right, getY() + height,
+                    primary && active ? (hover ? 0xffffe6c8 : WARM) : hover ? 0x28ffffff : active ? 0x13ffffff : 0x0affffff);
             if (isFocused()) graphics.renderOutline(left, getY(), width, height, WARM);
             int tone = !active ? 0xff8c9095 : primary ? 0xff27231f : style == Style.DELETE ? 0xffffaea5
                     : hover || selected ? WARM : style == Style.TAB ? MUTED : INK;
             if (style == Style.TAB && selected) graphics.fill(left + 5, getY() + height - 2, right - 5, getY() + height, WARM);
             if (row) {
-                if (!primary) graphics.fill(left + 6, getY() + height - 1, right - 6, getY() + height, LINE);
+                if (!primary && !tile) graphics.fill(left + 6, getY() + height - 1, right - 6, getY() + height, LINE);
                 var font = Minecraft.getInstance().font;
                 int offset = primary ? 30 : 9;
                 if (primary) {
@@ -100,7 +101,7 @@ abstract class FrostedScreen extends Screen {
                     graphics.fill(left + 11, middle - 6, left + 16, middle - 4, tone);
                     graphics.renderOutline(left + 13, middle - 2, 5, 5, tone);
                 }
-                graphics.drawString(font, font.plainSubstrByWidth(getMessage().getString(), Math.max(0, width - offset - 28)),
+                graphics.drawString(font, font.plainSubstrByWidth(getMessage().getString(), Math.max(0, width - offset - (style == Style.TOGGLE ? 28 : 18))),
                         left + offset, middle - 4, tone, false);
                 if (style == Style.TOGGLE) {
                     graphics.fill(right - 24, middle - 4, right - 8, middle + 4, selected ? WARM : 0x55ffffff);

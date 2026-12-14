@@ -2,7 +2,7 @@ package com.immersivecinematics.some_cinematics.generation;
 
 import java.util.List;
 
-public record Take(CaptureRequest request, String scriptId, String json, List<Shot> shots) {
+public record Take(CaptureRequest request, String scriptId, List<Shot> shots) {
     public Take {
         shots = List.copyOf(shots);
     }
@@ -11,8 +11,8 @@ public record Take(CaptureRequest request, String scriptId, String json, List<Sh
         return shots.stream().mapToDouble(Shot::duration).sum();
     }
 
-    public String lastShot() {
-        return shots.get(shots.size() - 1).id();
+    public String json() {
+        return IcScriptWriter.write(scriptId, "Some Cinematics · " + request.segment(), shots, request);
     }
 
     public boolean needsCameraCenter() {

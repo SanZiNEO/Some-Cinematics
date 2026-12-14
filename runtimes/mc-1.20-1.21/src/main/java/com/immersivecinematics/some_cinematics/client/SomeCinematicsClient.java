@@ -9,6 +9,7 @@ import com.immersivecinematics.some_cinematics.generation.DurationProfile;
 import com.immersivecinematics.some_cinematics.generation.Take;
 import com.immersivecinematics.some_cinematics.history.TakeStore;
 import com.immersivecinematics.some_cinematics.integration.ic.GameInput;
+import com.immersivecinematics.some_cinematics.integration.ic.IcCurves;
 import com.immersivecinematics.some_cinematics.integration.ic.IcPlaybackBridge;
 import com.immersivecinematics.some_cinematics.world.SceneSampler;
 import com.immersivecinematics.some_cinematics.world.CaveBounds;
@@ -69,6 +70,10 @@ public final class SomeCinematicsClient {
         return new KeyMapping("key.some_cinematics." + name, code, "key.categories.some_cinematics");
     }
 
+    private record Prepared(Take take, String script) {
+        Prepared(Take take) { this(take, take.json()); }
+    }
+
     private static final class Session {
         final String id = UUID.randomUUID().toString();
         final boolean continuous;
@@ -77,7 +82,7 @@ public final class SomeCinematicsClient {
         CaptureRequest request;
         SceneSampler sampler;
         SurveyClient survey;
-        CompletableFuture<Take> upcoming;
+        CompletableFuture<Prepared> upcoming;
         int preparing;
 
         Session(CaptureRequest request, boolean manual, DurationProfile profile) {
@@ -104,7 +109,7 @@ public final class SomeCinematicsClient {
                 case ENTITY, DUEL, GROUP, RIDE, DREAM -> false;
                 default -> true;
             };
-            this.sampler = new SceneSampler(level, center, radius, landmarks);
+            this.sampler = new SceneSampler(level, center, radius, landmarks, request.intent().mode() == CaptureMode.CAVE);
             this.survey = new SurveyClient(level, request.intent().mode());
             this.upcoming = null;
             preparing = 0;
@@ -119,7 +124,7 @@ public final class SomeCinematicsClient {
             var labels = new java.util.HashMap<>(sampler.labels());
             var sites = survey.resolve(labels);
             CaptureRequest input = request;
-            upcoming = CompletableFuture.supplyAsync(() -> Director.generate(input, terrain, labels, sites, profile));
+            upcoming = CompletableFuture.supplyAsync(() -> new Prepared(Director.generate(input, terrain, labels, sites, profile, IcCurves::bind)));
             sampler = null;
         }
     }
@@ -140,7 +145,7 @@ public final class SomeCinematicsClient {
         }
         var preview = LiteralArgumentBuilder.<Source>literal("preview").executes(context -> issue("dimension_intro"));
         for (String name : List.of("dimension", "dimension_intro", "world_intro", "tour", "biome", "edge", "structure",
-                "building", "mountain", "valley", "water", "river", "shore", "lake", "portrait", "travel", "afk", "still", "cave")) {
+                "building", "mountain", "valley", "water", "river", "shore", "lake", "portrait", "travel", "afk", "still", "cave", "light")) {
             String action = name.equals("dimension") ? "dimension_intro" : name;
             preview.then(LiteralArgumentBuilder.<Source>literal(name).executes(context -> issue(action))
                     .then(RequiredArgumentBuilder.<Source, Long>argument("seed", LongArgumentType.longArg())
@@ -322,7 +327,7 @@ public final class SomeCinematicsClient {
             return;
         }
         session.advance();
-        int deadline = mode == CaptureMode.DIMENSION_INTRO ? 60 : 25;
+        int deadline = mode == CaptureMode.DIMENSION_INTRO ? 60 : mode == CaptureMode.WORLD_INTRO ? 50 : 25;
         if (!session.manual && !session.continuous && !playback.playing() && session.preparing > deadline) interrupt();
         else playReady();
     }
@@ -343,9 +348,9 @@ public final class SomeCinematicsClient {
 
     private void playReady() {
         if (playback.playing() || session.upcoming == null || !session.upcoming.isDone()) return;
-        Take take;
+        Prepared ready;
         try {
-            take = session.upcoming.join();
+            ready = session.upcoming.join();
         } catch (CompletionException failure) {
             if (!(failure.getCause() instanceof Director.NoSubject)) throw failure;
             var mode = session.request.intent().mode();
@@ -361,7 +366,8 @@ public final class SomeCinematicsClient {
             return;
         }
         session.upcoming = null;
-        if (!validSubject(take) || !playback.tryPlay(take, level) || !playback.started()) {
+        Take take = ready.take();
+        if (!validSubject(take) || !playback.tryPlay(take, ready.script(), level) || !playback.started()) {
             if (session.manual) message("failed");
             interrupt();
             return;
@@ -383,8 +389,7 @@ public final class SomeCinematicsClient {
                 && take.shots().stream().noneMatch(shot -> shot.family().startsWith("life_"))) return true;
         if (request.intent().mode() == CaptureMode.RIDE) return Subjects.passenger(player) && player.getVehicle().getUUID().equals(subject.identity());
         var entity = Subjects.find(player, subject.identity(), request.radius());
-        return entity != null && (request.intent().mode() != CaptureMode.DUEL
-                || entity.distanceToSqr(subject.originX(), subject.originY(), subject.originZ()) < 4);
+        return entity != null;
     }
 
     private boolean unsafe(CaptureMode mode) {
@@ -499,7 +504,7 @@ public final class SomeCinematicsClient {
             return;
         }
         session = new Session(request, true, settings.durationProfile());
-        if (action == HistoryScreen.Action.REPLAY) session.upcoming = CompletableFuture.completedFuture(take);
+        if (action == HistoryScreen.Action.REPLAY) session.upcoming = CompletableFuture.supplyAsync(() -> new Prepared(take));
         else session.prepare(level, action == HistoryScreen.Action.RETAKE ? request : request.withSeed(ThreadLocalRandom.current().nextLong()));
     }
 

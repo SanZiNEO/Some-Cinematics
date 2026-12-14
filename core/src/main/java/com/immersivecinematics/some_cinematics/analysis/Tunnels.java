@@ -8,7 +8,7 @@ import java.util.List;
 public final class Tunnels {
     public record Point(double x, double y, double z) {}
 
-    public record Route(List<Point> points, double score) {
+    public record Route(List<Point> points, double score, boolean opening) {
         public Route {
             if (points == null) throw new IllegalArgumentException("points");
             points = List.copyOf(points);
@@ -27,10 +27,15 @@ public final class Tunnels {
 
     public static List<Route> find(int minX, int minY, int minZ, int sizeX, int sizeY, int sizeZ,
             BitSet air, double originX, double originY, double originZ) {
+        return find(minX, minY, minZ, sizeX, sizeY, sizeZ, air, new BitSet(), new BitSet(), new BitSet(), originX, originY, originZ);
+    }
+
+    public static List<Route> find(int minX, int minY, int minZ, int sizeX, int sizeY, int sizeZ,
+            BitSet air, BitSet sky, BitSet water, BitSet lava, double originX, double originY, double originZ) {
         if (air == null || sizeX < 1 || sizeY < 1 || sizeZ < 1) return List.of();
         long total = (long) sizeX * sizeY * sizeZ;
         if (total > 512_000 || total <= 0 || air.isEmpty()) return List.of();
-        return new World(minX, minY, minZ, sizeX, sizeY, sizeZ, air,
+        return new World(minX, minY, minZ, sizeX, sizeY, sizeZ, air, sky, water, lava,
                 originX, originY, originZ).routes();
     }
 
@@ -38,11 +43,16 @@ public final class Tunnels {
         private final int minX, minY, minZ, sizeX, sizeY, sizeZ, count, start, maxExtent;
         private final double diagonal;
         private final int[] clearance, queue, distance, parent, routeMark, pathLengths;
+        private final BitSet sky, water, lava;
+        private final int[] interior, liquidCost;
         private int componentSize;
         private int acceptedCount;
 
         private World(int minX, int minY, int minZ, int sizeX, int sizeY, int sizeZ,
-                BitSet air, double originX, double originY, double originZ) {
+                BitSet air, BitSet sky, BitSet water, BitSet lava, double originX, double originY, double originZ) {
+            this.sky = sky;
+            this.water = water;
+            this.lava = lava;
             this.minX = minX;
             this.minY = minY;
             this.minZ = minZ;
@@ -54,6 +64,8 @@ public final class Tunnels {
             diagonal = Math.sqrt((double) sizeX * sizeX + (double) sizeY * sizeY
                     + (double) sizeZ * sizeZ);
             clearance = new int[count];
+            interior = new int[count];
+            liquidCost = new int[count];
             queue = new int[count];
             distance = new int[count];
             parent = new int[count];
@@ -122,6 +134,7 @@ public final class Tunnels {
                 }
             }
             int[] cost = new int[count];
+            interior[start] = sky.get(start) ? 0 : 1;
             for (int index : ordered) {
                 if (index == start) continue;
                 int bestParent = -1;
@@ -130,14 +143,18 @@ public final class Tunnels {
                     int previous = neighbor(index, direction);
                     if (previous < 0 || distance[previous] != distance[index] - 1) continue;
                     int turn = parent[previous] >= 0 && previous - parent[previous] != index - previous ? 2 : 0;
-                    int penalty = cost[previous] + turn;
+                    int transition = (water.get(previous) != water.get(index) || lava.get(previous) != lava.get(index)) ? 8 : 0;
+                    int penalty = cost[previous] + turn + transition;
                     if (penalty < bestCost) {
                         bestParent = previous;
                         bestCost = penalty;
                     }
                 }
                 parent[index] = bestParent;
-                cost[index] = bestCost + 24 / Math.min(6, clearance[index]);
+                int fluid = lava.get(index) ? 45 : water.get(index) ? 8 : 0;
+                liquidCost[index] = liquidCost[bestParent] + fluid;
+                interior[index] = interior[bestParent] + (sky.get(index) ? 0 : 1);
+                cost[index] = bestCost + 24 / Math.min(6, clearance[index]) + fluid + (sky.get(index) ? 4 : 0);
             }
         }
 
@@ -154,7 +171,7 @@ public final class Tunnels {
                 if (path.length < MIN_ROUTE_CELLS || !distinct(path)) continue;
                 List<Point> points = materialize(path);
                 if (length(points) < 8.0) continue;
-                result.add(new Route(points, score(path, points, target)));
+                result.add(new Route(points, score(path, points, target), sky.get(target) && !sky.get(start)));
                 for (int cell : path) routeMark[cell] = 1;
                 pathLengths[acceptedCount++] = path.length;
             }
@@ -169,7 +186,9 @@ public final class Tunnels {
             int startY = localY(start);
             int startZ = localZ(start);
             for (int index = 0; index < count; index++) {
-                if (distance[index] < MIN_ROUTE_CELLS - 1) continue;
+                if (distance[index] < MIN_ROUTE_CELLS - 1 || interior[index] < 5) continue;
+                int exposed = distance[index] + 1 - interior[index];
+                if (exposed > Math.max(8, interior[index])) continue;
                 int sampleX = localX(index);
                 int sampleY = localY(index);
                 int sampleZ = localZ(index);
@@ -187,9 +206,11 @@ public final class Tunnels {
                 int offsetY = sampleY - startY;
                 int offsetZ = sampleZ - startZ;
                 double reach = Math.hypot(offsetX, offsetZ);
-                if (reach < 6) continue;
+                if (reach < 6 && Math.abs(offsetY) < 8) continue;
                 double rank = reach + Math.min(distance[index] - Math.abs(offsetY), reach * 1.5) * 0.4
-                        - Math.abs(offsetY) * 0.55 + Math.min(5, clearance[index]) * 2.2;
+                        - Math.abs(offsetY) * 0.32 + Math.min(5, clearance[index]) * 2.2
+                        - liquidCost[index] / (double) distance[index] - 0.5 * exposed;
+                if (sky.get(index) != sky.get(start)) rank += 5;
                 if (targetCount > 0) rank += Math.min(24, Math.sqrt(separation)) * 0.55;
                 if (clearance[index] == 1) rank -= 4;
                 if (rank > bestRank) {
@@ -227,7 +248,8 @@ public final class Tunnels {
             int anchor = 0;
             while (anchor < path.length - 1) {
                 points.add(point(path[anchor]));
-                int next = Math.min(path.length - 1, anchor + 48);
+                int next = Math.min(path.length - 1, anchor + 12);
+                while (next > anchor + 1 && sky.get(path[anchor]) != sky.get(path[next - 1])) next--;
                 while (next > anchor + 1 && !lineClear(path[anchor], path[next])) next--;
                 anchor = next;
             }
@@ -253,6 +275,9 @@ public final class Tunnels {
                     int sampleZ = (int) Math.floor(firstZ + ((corner & 4) == 0 ? 0.20 : 0.80) + offsetZ * fraction);
                     int cell = index(sampleX, sampleY, sampleZ);
                     if (distance[cell] < 0 || clearance[cell] < margin) return false;
+                    if (lava.get(cell) && !lava.get(first) && !lava.get(last)) return false;
+                    if (water.get(cell) && !water.get(first) && !water.get(last)) return false;
+                    if (sky.get(cell) && !sky.get(first) && !sky.get(last)) return false;
                 }
             }
             return true;

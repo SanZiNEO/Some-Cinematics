@@ -27,13 +27,13 @@ import java.util.regex.Pattern;
 
 public final class TakeStore {
     private static final Gson GSON = new GsonBuilder().setLongSerializationPolicy(LongSerializationPolicy.STRING).create();
-    private static final int FORMAT = 1;
+    private static final int FORMAT = 2;
     private static final int MAX_RECORDS = 48;
     private static final long MAX_BYTES = 12L * 1024L * 1024L;
     private static final String SESSION_PATTERN = "[A-Za-z0-9][A-Za-z0-9_-]{0,63}";
     private static final Pattern SESSION = Pattern.compile(SESSION_PATTERN);
     private static final Pattern RECORD = Pattern.compile(
-            "v1~(\\d+)~([01])~(" + SESSION_PATTERN + ")~(\\d+)\\.json");
+            "(\\d+)~([01])~(" + SESSION_PATTERN + ")~(\\d+)\\.json");
     private final Path root;
 
     public TakeStore(Path root) {
@@ -41,10 +41,6 @@ public final class TakeStore {
     }
     public record Entry(String session, long created, double progress, boolean favorite, Take take,
                         String worldName, Long gameTime, String outcome) {
-        public Entry(String session, long created, double progress, boolean favorite, Take take) {
-            this(session, created, progress, favorite, take, null, null, null);
-        }
-
         public Entry withFavorite(boolean value) {
             return new Entry(session, created, progress, value, take, worldName, gameTime, outcome);
         }
@@ -84,8 +80,8 @@ public final class TakeStore {
         prune(history);
     }
     public List<Entry> list() throws IOException {
-        Path history = root.resolve("history");
-        List<FileInfo> files = scan(history);
+        Path history = historyRoot();
+        List<FileInfo> files = new ArrayList<>();
         if (Files.isDirectory(history)) {
             try (var dirs = Files.newDirectoryStream(history, "world-*")) {
                 for (Path dir : dirs) {
@@ -163,15 +159,15 @@ public final class TakeStore {
                 StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
         return directory;
     }
+    private Path historyRoot() { return root.resolve("history").resolve("v" + FORMAT); }
+
     private Path worldFolder(Entry entry) {
         String key = entry.take().request().world();
-        return root.resolve("history").resolve("world-" + java.util.UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)));
+        return historyRoot().resolve("world-" + java.util.UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)));
     }
 
     private List<FileInfo> sessionFiles(Entry entry) throws IOException {
-        List<FileInfo> files = scan(worldFolder(entry));
-        files.addAll(scan(root.resolve("history")));
-        return files;
+        return scan(worldFolder(entry));
     }
 
     private static void prune(Path history) throws IOException {
@@ -226,7 +222,7 @@ public final class TakeStore {
                 && entry.take() != null && entry.take().request() != null
                 && entry.take().request().intent() != null
                 && entry.take().request().world() != null && entry.take().request().dimension() != null
-                && entry.take().request().segment() >= 1 && entry.take().json() != null
+                && entry.take().request().segment() >= 1
                 && entry.take().scriptId() != null && !entry.take().shots().isEmpty()
                 && entry.take().shots().stream().allMatch(shot -> shot.id() != null && shot.duration() > 0 && shot.frames().size() >= 2);
     }
@@ -234,7 +230,7 @@ public final class TakeStore {
         if (!valid(entry)) throw new IllegalArgumentException("invalid take entry");
     }
     private static String recordName(Entry entry) {
-        return "v1~" + entry.created() + "~" + (entry.favorite() ? "1" : "0") + "~"
+        return entry.created() + "~" + (entry.favorite() ? "1" : "0") + "~"
                 + entry.session() + "~" + entry.take().request().segment() + ".json";
     }
     private static String scriptName(long seed, String session, int segment) {

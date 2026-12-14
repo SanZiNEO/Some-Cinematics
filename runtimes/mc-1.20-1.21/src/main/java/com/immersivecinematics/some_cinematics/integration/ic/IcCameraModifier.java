@@ -8,14 +8,17 @@ import com.immersivecinematics.immersive_cinematics.camera.cover.CameraModifier;
 import com.immersivecinematics.immersive_cinematics.camera.cover.CameraStateBuffer;
 import com.immersivecinematics.immersive_cinematics.camera.cover.ComposeMode;
 import com.immersivecinematics.immersive_cinematics.script.CameraLane;
+import com.immersivecinematics.immersive_cinematics.util.TimeInterpolation;
 import com.immersivecinematics.some_cinematics.SomeCinematics;
-import com.immersivecinematics.some_cinematics.api.CaptureMode;
 import com.immersivecinematics.some_cinematics.camera.LiveCamera;
-import com.immersivecinematics.some_cinematics.generation.CameraFrame;
+import com.immersivecinematics.some_cinematics.camera.CameraSweep;
+import com.immersivecinematics.some_cinematics.camera.RailPreview;
 import com.immersivecinematics.some_cinematics.generation.Shot;
 import com.immersivecinematics.some_cinematics.generation.Take;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
@@ -23,7 +26,7 @@ import java.util.List;
 final class IcCameraModifier implements CameraModifier {
     private static final double SEEK_SECONDS = 0.5;
 
-    private final LiveCamera solver = new LiveCamera();
+    private LiveCamera solver;
     private Take take;
     private ClientLevel world;
     private String clipId;
@@ -31,19 +34,23 @@ final class IcCameraModifier implements CameraModifier {
     private CameraState output;
     private double lastTime;
     private boolean failed;
-    private long lastCorrectionWarn;
+    private RailPreview preview;
+    private Entity subject;
 
     void begin(Take next, ClientLevel level) {
         clear();
         take = next;
         world = level;
+        solver = new LiveCamera(new CameraSweep(level));
     }
 
     void clear() {
-        solver.reset();
+        solver = null;
         take = null;
         world = null;
         clipId = null;
+        preview = null;
+        subject = null;
         original = output = null;
         lastTime = -1;
         failed = false;
@@ -53,7 +60,7 @@ final class IcCameraModifier implements CameraModifier {
 
     @Override public int modifierPriority() { return 1000; }
     @Override public int channelMask() { return CameraChannels.POSITION | CameraChannels.YAW | CameraChannels.PITCH; }
-    @Override public ComposeMode composeMode() { return ComposeMode.REPLACE; }
+    @Override public ComposeMode composeMode() { return ComposeMode.ADD; }
     @Override public void writeValue(CameraStateBuffer buffer) { buffer.set(output); }
 
     @Override
@@ -71,11 +78,14 @@ final class IcCameraModifier implements CameraModifier {
             if (lane.state() == original && time == lastTime) return output != null;
             String id = lane.clip().scriptClipId();
             if (id == null) return false;
-            if (!id.equals(clipId) || time < lastTime || time - lastTime > SEEK_SECONDS) solver.reset();
+            if (!id.equals(clipId) || time < lastTime || time - lastTime > SEEK_SECONDS) {
+                solver.reset();
+                preview = null;
+            }
             clipId = id;
             original = lane.state();
             lastTime = time;
-            output = adjust(lane, time);
+            output = adjust(lane, active);
             return output != null;
         } catch (RuntimeException problem) {
             failed = true;
@@ -84,53 +94,62 @@ final class IcCameraModifier implements CameraModifier {
         }
     }
 
-    private CameraState adjust(CameraLane lane, double time) {
-        double local = lane.sample().executionLocalTime;
-        Shot shot = null;
-        for (Shot candidate : take.shots()) {
-            if (candidate.id().equals(clipId)) {
-                shot = candidate;
-                break;
+    private Entity entity(Shot.Source source) {
+        if (source == Shot.Source.PLAYER) return Minecraft.getInstance().player;
+        var selected = take.request().subject();
+        if (source != Shot.Source.ENTITY || selected == null || selected.identity() == null) return null;
+        if (subject == null || !subject.isAlive()) {
+            subject = null;
+            for (Entity candidate : world.entitiesForRendering()) {
+                if (candidate.getUUID().equals(selected.identity())) { subject = candidate; break; }
             }
         }
-        if (shot == null) return null;
+        return subject;
+    }
+
+    private Vec3 shift(Shot.Source source) {
+        Entity actor = entity(source);
+        if (actor == null) return Vec3.ZERO;
+        var request = take.request();
+        var selected = request.subject();
+        Vec3 live = TimeInterpolation.entityPosition(actor);
+        return source == Shot.Source.PLAYER ? live.subtract(request.x(), request.y(), request.z())
+                : live.subtract(selected.originX(), selected.originY(), selected.originZ());
+    }
+
+    private CameraState adjust(CameraLane lane, PlaybackInstance active) {
+        double local = lane.sample().executionLocalTime;
+        if (preview == null) {
+            for (Shot candidate : take.shots()) {
+                if (candidate.id().equals(clipId)) {
+                    preview = new RailPreview(candidate, take.request(), active.script().getPathCollection().entriesFor(lane.clip()));
+                    break;
+                }
+            }
+        }
+        if (preview == null) return null;
         if (IcLocalPlayback.followsCamera() && !world.hasChunkAt(net.minecraft.core.BlockPos.containing(original.position()))) {
             solver.reset();
             return null;
         }
-        List<CameraFrame> frames = shot.frames();
-        int next = 1;
-        while (next < frames.size() - 1 && frames.get(next).time() < local) next++;
-        CameraFrame before = frames.get(next - 1), after = frames.get(next);
-        double weight = Math.max(0, Math.min(1, (local - before.time()) / (after.time() - before.time())));
-        Vec3 target = new Vec3(before.targetX(), before.targetY(), before.targetZ()).lerp(
-                new Vec3(after.targetX(), after.targetY(), after.targetZ()), weight);
-        Vec3 scripted = new Vec3(before.x(), before.y(), before.z()).lerp(
-                new Vec3(after.x(), after.y(), after.z()), weight);
         Vec3 forward = Vec3.directionFromRotation(original.pitch(), original.yaw());
-        Vec3 right = Vec3.directionFromRotation(0, original.yaw() + 90);
-        var mode = take.request().intent().mode();
-        boolean anchored = shot.family().startsWith("life_") || mode == CaptureMode.ENTITY || mode == CaptureMode.RIDE;
-        Vec3 anchorShift = anchored ? original.position().subtract(scripted) : Vec3.ZERO;
-        if (anchored) target = target.add(anchorShift);
-        boolean portrait = shot.family().startsWith("portrait") || shot.family().startsWith("subject_")
-                || shot.family().startsWith("life_") || shot.family().startsWith("shoulder_")
-                || shot.family().startsWith("reverse_");
-        boolean reveal = shot.family().startsWith("reveal_") && local < Math.min(1.1, shot.duration() * 0.28);
-        Vec3 eye = solver.correct(world, shot, local, anchorShift, anchored, original.position(),
-                forward, right, target, portrait, reveal, time);
-        if (eye == null || eye.distanceToSqr(target) < (portrait ? 0.64 : 0.16)) {
-            long now = System.currentTimeMillis();
-            if (now - lastCorrectionWarn > 5000) {
-                lastCorrectionWarn = now;
-                SomeCinematics.LOGGER.debug("Live camera skipped an unready shot {}", clipId);
+        Vec3 targetShift = shift(preview.focus);
+        Entity anchor = entity(preview.origin);
+        Vec3 velocity = anchor == null ? Vec3.ZERO : anchor.position().subtract(anchor.xo, anchor.yo, anchor.zo).scale(20);
+        if (velocity.lengthSqr() > 24 * 24) velocity = Vec3.ZERO;
+        Vec3 eye = solver.correct(preview, local, original.position(), forward, targetShift, velocity);
+        if (eye == null || solver.stalled()) failed = true;
+        if (eye == null || eye.distanceToSqr(original.position()) < 1e-10) return null;
+        Vec3 offset = eye.subtract(original.position());
+        float yaw = 0, pitch = 0;
+        if (preview.focus == Shot.Source.PLAYER || preview.focus == Shot.Source.ENTITY || preview.focus == Shot.Source.WORLD) {
+            double depth = original.position().distanceTo(preview.target(local).add(targetShift));
+            Vec3 delta = forward.scale(depth).subtract(offset);
+            if (delta.lengthSqr() > 0.25) {
+                yaw = Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(-delta.x, delta.z)) - original.yaw());
+                pitch = (float) Math.toDegrees(Math.atan2(-delta.y, delta.horizontalDistance())) - original.pitch();
             }
-            return null;
         }
-        if (eye.equals(original.position())) return null;
-        Vec3 delta = target.subtract(eye);
-        float yaw = (float) Math.toDegrees(Math.atan2(-delta.x, delta.z));
-        float pitch = (float) Math.toDegrees(Math.atan2(-delta.y, delta.horizontalDistance()));
-        return new CameraState(eye, yaw, pitch, original.roll(), original.fov(), original.zoom());
+        return new CameraState(offset, yaw, pitch, 0, 0, 0);
     }
 }

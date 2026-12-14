@@ -1,6 +1,7 @@
 package com.immersivecinematics.some_cinematics.world;
 
 import com.immersivecinematics.some_cinematics.analysis.Terrain;
+import com.immersivecinematics.some_cinematics.analysis.LightClusters;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Map;
@@ -34,6 +35,12 @@ public final class SceneSampler {
     private final boolean underground;
     private final CaveBounds bounds;
     private final BitSet air = new BitSet();
+    private final BitSet skyCells = new BitSet(), waterCells = new BitSet(), lavaCells = new BitSet();
+    private final int scanWidth;
+    private final byte[] emitters;
+    private static final int LOCAL_WIDTH = 25;
+    private static final int LOCAL_HEIGHT = 19;
+    private final BitSet occupied = new BitSet();
     private final int tunnelRadius;
     private static final int TUNNEL_HEIGHT = 33;
     private final int[] offsetXValues;
@@ -42,7 +49,7 @@ public final class SceneSampler {
     private int catalogWait;
     private Terrain terrain;
 
-    public SceneSampler(ClientLevel level, Vec3 origin, int radius, boolean landmarks) {
+    public SceneSampler(ClientLevel level, Vec3 origin, int radius, boolean landmarks, boolean cave) {
         this.level = Objects.requireNonNull(level, "level");
         Vec3 originValue = Objects.requireNonNull(origin, "origin");
         if (radius < 0) {
@@ -55,7 +62,9 @@ public final class SceneSampler {
         this.catalog = landmarks ? new LocationCatalog(level, centerX, centerZ, radius) : null;
         this.underground = level.dimensionType().hasCeiling() || belowSurface(level, centerX, centerZ, originY);
         this.terrainBuilder = Terrain.builder(centerX, centerZ, radius).enclosed(underground);
-        this.tunnelRadius = landmarks && (underground || roofAbove(level, origin)) ? Math.min(28, radius) : 0;
+        this.tunnelRadius = landmarks && (cave || underground || roofAbove(level, origin)) ? Math.min(28, radius) : 0;
+        this.scanWidth = landmarks ? 2 * Math.max(tunnelRadius, Math.min(16, radius)) + 1 : 0;
+        this.emitters = new byte[scanWidth * scanWidth * TUNNEL_HEIGHT];
         Offsets offsets = buildOffsets(radius);
         this.offsetXValues = offsets.offsetXValues();
         this.offsetZValues = offsets.offsetZValues();
@@ -109,7 +118,11 @@ public final class SceneSampler {
         if (nextColumn >= offsetXValues.length) {
             if (catalog != null && !catalog.ready() && catalogWait++ < 5) return false;
             if (catalog != null) catalog.finish(terrainBuilder);
-            if (!air.isEmpty()) terrainBuilder.volume(originBlockY - TUNNEL_HEIGHT / 2, tunnelRadius * 2 + 1, TUNNEL_HEIGHT, air);
+            terrainBuilder.solids(originBlockY - LOCAL_HEIGHT / 2, LOCAL_WIDTH, LOCAL_HEIGHT, occupied);
+            int base = originBlockY - TUNNEL_HEIGHT / 2;
+            if (!air.isEmpty()) terrainBuilder.volume(base, scanWidth, TUNNEL_HEIGHT, air).media(skyCells, waterCells, lavaCells);
+            if (scanWidth > 0) LightClusters.isolated(emitters, centerX - scanWidth / 2, base, centerZ - scanWidth / 2,
+                    scanWidth, TUNNEL_HEIGHT).forEach(terrainBuilder::light);
             terrain = terrainBuilder.build();
         }
         return terrain != null;
@@ -139,14 +152,28 @@ public final class SceneSampler {
         int localZ = worldZ & 15;
         int absentTopBlockY = minBuildHeight - 1;
         int motionTopBlock = heightmapTop(chunk, Heightmap.Types.MOTION_BLOCKING, localX, localZ, absentTopBlockY);
-        if (tunnelRadius > 0 && Math.abs(worldX - centerX) <= tunnelRadius && Math.abs(worldZ - centerZ) <= tunnelRadius) {
-            int width = tunnelRadius * 2 + 1;
-            int cell = (worldZ - centerZ + tunnelRadius) * width + worldX - centerX + tunnelRadius;
-            int limit = level.dimensionType().hasCeiling() ? maxBuildHeight : Math.min(motionTopBlock, maxBuildHeight);
+        int nearX = worldX - centerX + LOCAL_WIDTH / 2, nearZ = worldZ - centerZ + LOCAL_WIDTH / 2;
+        boolean near = nearX >= 0 && nearX < LOCAL_WIDTH && nearZ >= 0 && nearZ < LOCAL_WIDTH;
+        if (near || scanWidth > 0 && Math.abs(worldX - centerX) <= scanWidth / 2 && Math.abs(worldZ - centerZ) <= scanWidth / 2) {
+            int cell = (worldZ - centerZ + scanWidth / 2) * scanWidth + worldX - centerX + scanWidth / 2;
+            int roof = level.dimensionType().hasCeiling() ? maxBuildHeight : heightmapTop(chunk, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                    localX, localZ, motionTopBlock);
             for (int layer = 0; layer < TUNNEL_HEIGHT; layer++) {
                 int height = originBlockY - TUNNEL_HEIGHT / 2 + layer;
-                if (height >= minBuildHeight && height < limit && blockAt(chunk, probe, worldX, height, worldZ).isAir()) {
-                    air.set(layer * width * width + cell);
+                if (height < minBuildHeight || height >= maxBuildHeight) continue;
+                BlockState state = blockAt(chunk, probe, worldX, height, worldZ);
+                int index = layer * scanWidth * scanWidth + cell;
+                if (scanWidth > 0 && !state.isAir()) emitters[index] = (byte) state.getLightEmission();
+                int localLayer = height - originBlockY + LOCAL_HEIGHT / 2;
+                boolean local = near && localLayer >= 0 && localLayer < LOCAL_HEIGHT;
+                if (!local && tunnelRadius == 0) continue;
+                boolean solid = !state.isAir() && !state.getCollisionShape(level, probe).isEmpty();
+                if (local && solid) occupied.set((localLayer * LOCAL_WIDTH + nearZ) * LOCAL_WIDTH + nearX);
+                if (tunnelRadius > 0 && !solid) {
+                    air.set(index);
+                    if (height > roof) skyCells.set(index);
+                    if (state.getFluidState().is(FluidTags.WATER)) waterCells.set(index);
+                    if (state.getFluidState().is(FluidTags.LAVA)) lavaCells.set(index);
                 }
             }
         }
@@ -219,7 +246,7 @@ public final class SceneSampler {
         for (int blockY = layerBlockY - 1; blockY >= lowestFloorBlockY; blockY--) {
             BlockState below = blockAt(chunk, probe, worldX, blockY, worldZ);
             if (underground && water == Terrain.DRY && below.getFluidState().is(FluidTags.WATER)) water = blockY + 1;
-            if (below.blocksMotion() || underground && !below.getFluidState().isEmpty()) {
+            if (below.blocksMotion()) {
                 if (underground && catalog != null) {
                     built = materials.computeIfAbsent(below, SceneSampler::material);
                     glow = below.getLightEmission();

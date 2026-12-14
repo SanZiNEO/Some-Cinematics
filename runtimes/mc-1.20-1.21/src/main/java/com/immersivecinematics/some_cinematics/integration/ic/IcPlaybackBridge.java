@@ -42,7 +42,7 @@ public final class IcPlaybackBridge implements PlaybackObserver {
         return cameras.isEditorPlayback() || cameras.isPreviewDirectControl() || FlightModeManager.INSTANCE.isActive();
     }
 
-    public boolean tryPlay(Take next, ClientLevel level) {
+    public boolean tryPlay(Take next, String script, ClientLevel level) {
         Minecraft client = Minecraft.getInstance();
         if (!client.isSameThread() || level == null || client.level != level || client.player == null
                 || client.screen != null || client.getOverlay() != null || take != null || occupied()) return false;
@@ -53,7 +53,7 @@ public final class IcPlaybackBridge implements PlaybackObserver {
         modifier.begin(next, level);
         boolean accepted = false;
         try {
-            int result = playback.playJson(next.json(), instanceId);
+            int result = playback.playJson(script, instanceId);
             if (result == 2) cameras.cancelQueued(next.scriptId());
             accepted = result == 1;
             return accepted;

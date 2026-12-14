@@ -6,9 +6,20 @@ public record CaptureRequest(CaptureIntent intent, String world, String dimensio
                              int segment, String previous, int radius, Subject subject, String title, Motion entrance) {
     public enum Preference { BALANCED, PORTRAIT, SCENERY }
 
+    public record Member(double x, double foot, double z, double width, double height) {}
+
     public record Subject(java.util.UUID identity, double originX, double originY, double originZ,
                           double centerX, double centerY, double centerZ,
-                          double width, double height, double depth, double yaw) {}
+                          double width, double height, double depth, double yaw, java.util.List<Member> members) {
+        public Subject {
+            members = members == null ? java.util.List.of() : java.util.List.copyOf(members);
+        }
+
+        public Subject(java.util.UUID identity, double originX, double originY, double originZ,
+                       double centerX, double centerY, double centerZ, double width, double height, double depth, double yaw) {
+            this(identity, originX, originY, originZ, centerX, centerY, centerZ, width, height, depth, yaw, java.util.List.of());
+        }
+    }
 
     public record Motion(double lateral, double vertical, double forward) {
         public static Motion between(CameraFrame first, CameraFrame second) {
@@ -32,18 +43,9 @@ public record CaptureRequest(CaptureIntent intent, String world, String dimensio
     }
 
     public CaptureRequest {
-        radius = radius == 0 ? 28 : Math.max(24, Math.min(96, radius));
+        radius = Math.max(24, Math.min(96, radius));
         previous = previous == null ? "" : previous;
     }
-
-    public CaptureRequest(CaptureIntent intent, String world, String dimension, double x, double y, double z,
-                          double yaw, double pitch, double eyeHeight, double aspect, Preference preference,
-                          boolean reducedMotion, boolean letterbox, int segment, String previous) {
-        this(intent, world, dimension, x, y, z, yaw, pitch, eyeHeight, aspect, preference,
-                reducedMotion, letterbox, segment, previous, 48, null, null, null);
-    }
-
-    public CaptureRequest next(String lastShot) { return next(lastShot, null, null); }
 
     public CaptureRequest next(String lastShot, Motion exit, Subject nextSubject) {
         return new CaptureRequest(intent, world, dimension, x, y, z, yaw, pitch, eyeHeight,

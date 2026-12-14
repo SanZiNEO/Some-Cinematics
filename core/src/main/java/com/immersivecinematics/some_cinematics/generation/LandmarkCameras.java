@@ -116,24 +116,36 @@ final class LandmarkCameras {
                                  String place, Framing.Box box, double score, double lens, double fill, SplittableRandom random) {
         double best = Double.NEGATIVE_INFINITY;
         DoubleFunction<View> chosen = null;
-        boolean lateral = box.length() > box.width() * 2.1;
+        boolean lateral = box.length() > box.width() * 2.1 || family.startsWith("bridge");
+        boolean vertical = family.startsWith("tower") || box.height() > 1.6 * Math.max(box.length(), box.width());
+        boolean mountain = category == CaptureMode.MOUNTAIN;
+        boolean establishing = family.endsWith("Wide");
         boolean distant = family.startsWith("distant");
         for (int index = 0; index < 16; index++) {
             double angle = box.axis() + index * Math.PI / 8;
-            double elevation = random.nextDouble(0.14, 0.36);
+            double elevation = vertical ? random.nextDouble(0.02, 0.13) : random.nextDouble(0.14, 0.33);
             double distance = Framing.distance(box, angle, elevation, lens, aspect, letterbox, fill);
             if (!Double.isFinite(distance) || distance > 384) continue;
-            double arc = (still ? 0.06 : Math.min(0.46, 14 / distance)) * direction;
+            double arc = (still ? 0.04 : Math.min(mountain ? 0.32 : 0.48, 14 / distance)) * direction;
+            double slide = Math.min(14, Math.min(box.length() * 0.42, distance * 0.42)) * (still ? 0.12 : 1);
+            double lift = Math.min(box.height() * 0.42, 12) * (still ? 0.1 : 1);
             DoubleFunction<View> path = progress -> {
-                double yaw = angle + arc * (progress - 0.5);
-                double tilt = elevation + (family.startsWith("tower") && !still ? 0.14 * (progress - 0.5) : 0);
-                double radius = Framing.distance(box, yaw, tilt, lens, aspect, letterbox, fill);
-                Point eye = center.offset(yaw, radius * Math.cos(tilt), radius * Math.sin(tilt));
-                return new View(eye, center, lens, 0);
+                double phase = progress - 0.5;
+                double yaw = angle + (lateral ? 0 : arc * phase * (vertical ? 0.32 : 1));
+                double push = establishing && !still ? 0.14 * (1 - progress) : 0;
+                double radius = distance * (1 + push);
+                double rise = vertical ? lift * phase : mountain ? lift * phase * 0.52 : 0;
+                Point eye = center.offset(yaw, radius * Math.cos(elevation), radius * Math.sin(elevation) + rise);
+                if (lateral) eye = eye.offset(box.axis(), slide * phase * direction, 0);
+                Point focus = vertical ? center.lift(rise * 0.64) : mountain ? center.lift(0.06 * box.height()) : center;
+                if (lateral) focus = focus.offset(box.axis(), slide * phase * 0.32 * direction, 0);
+                return new View(eye, focus, lens, 0);
             };
             if (!distant && !usable(path, true)) continue;
             Point origin = path.apply(0.5).eye();
-            double viewScore = Math.abs(Math.sin(angle - box.axis())) * (lateral ? 0.7 : 0.15) + random.nextDouble(0.32);
+            double incidence = angle - box.axis();
+            double viewScore = (lateral ? Math.abs(Math.sin(incidence)) * 0.8 : Math.abs(Math.sin(2 * incidence)) * 0.35)
+                    + random.nextDouble(0.24);
             Point summit = center.lift(0.5 * box.height());
             for (int sample = 1; sample < 8; sample++) {
                 Point probe = origin.mix(summit, sample / 10.0);

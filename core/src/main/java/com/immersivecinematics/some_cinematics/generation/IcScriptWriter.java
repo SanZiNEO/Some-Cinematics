@@ -23,20 +23,8 @@ public final class IcScriptWriter {
     private IcScriptWriter() {
     }
 
-    public static String write(String scriptId, String name, List<Shot> shots, boolean letterbox) {
-        return write(scriptId, name, shots, letterbox, null, null);
-    }
-
     public static String write(String scriptId, String name, List<Shot> shots, CaptureRequest request) {
-        var subject = switch (request.intent().mode()) {
-            case ENTITY, RIDE, MANUAL, AFK -> request.subject();
-            default -> null;
-        };
-        return write(scriptId, name, shots, request.letterbox(), subject, request.title());
-    }
-
-    private static String write(String scriptId, String name, List<Shot> shots, boolean letterbox,
-                                CaptureRequest.Subject anchor, String title) {
+        String title = request.title();
         requireText(scriptId, "scriptId");
         if (!SCRIPT_ID.matcher(scriptId).matches()) {
             throw new IllegalArgumentException("scriptId must match " + SCRIPT_ID.pattern() + ": " + scriptId);
@@ -51,8 +39,10 @@ public final class IcScriptWriter {
         }
 
         JsonArray cameraClips = new JsonArray();
+        JsonArray paths = new JsonArray();
         Set<String> shotIds = new HashSet<>();
         double startTime = 0.0;
+        Shot previousShot = null;
         for (Shot shot : shots) {
             Objects.requireNonNull(shot, "shot");
             String shotId = shot.id();
@@ -67,8 +57,8 @@ public final class IcScriptWriter {
             if (duration <= 0.0) {
                 throw new IllegalArgumentException("shot.duration must be positive: " + shotId);
             }
-            boolean follow = shot.family().startsWith("life_") || shot.family().startsWith("subject_");
-            cameraClips.add(cameraClip(shot, startTime, follow ? anchor : null));
+            cameraClips.add(cameraClip(shot, startTime, request, paths, previousShot));
+            previousShot = shot;
             startTime += duration;
         }
         if (!Double.isFinite(startTime)) {
@@ -95,7 +85,7 @@ public final class IcScriptWriter {
 
         JsonArray tracks = new JsonArray();
         tracks.add(cameraTrack);
-        if (letterbox) {
+        if (request.letterbox()) {
             tracks.add(letterboxTrack(startTime));
         }
         if (title != null) {
@@ -127,6 +117,7 @@ public final class IcScriptWriter {
         JsonObject root = new JsonObject();
         root.add("meta", meta);
         root.add("timeline", timeline);
+        if (!paths.isEmpty()) root.add("paths", paths);
         return GSON.toJson(root);
     }
 
@@ -158,7 +149,7 @@ public final class IcScriptWriter {
         return clip;
     }
 
-    private static JsonObject cameraClip(Shot shot, double startTime, CaptureRequest.Subject anchor) {
+    private static JsonObject cameraClip(Shot shot, double startTime, CaptureRequest request, JsonArray paths, Shot previous) {
         List<CameraFrame> frames = shot.frames();
         if (frames.isEmpty()) {
             throw new IllegalArgumentException("shot.frames must not be empty: " + shot.id());
@@ -195,18 +186,70 @@ public final class IcScriptWriter {
         }
 
         JsonObject objects = new JsonObject();
-        objects.add("position_mode", constant(anchor == null ? "absolute" : "relative"));
-        if (anchor != null) {
-            objects.add("position_origin", constant("uuid:" + Objects.requireNonNull(anchor.identity())));
+        var rig = shot.rig();
+        var subject = request.subject();
+        Shot.Source origin = rig.origin();
+        boolean relative = origin != Shot.Source.WORLD;
+        objects.add("position_mode", constant(relative ? "relative" : "absolute"));
+        if (relative) {
+            objects.add("position_origin", constant(selector(origin, request)));
             objects.add("position_space", constant("world"));
         }
-        objects.add("position.x", animated(frames, frame -> frame.x() - (anchor == null ? 0 : anchor.originX())));
-        objects.add("position.y", animated(frames, frame -> frame.y() - (anchor == null ? 0 : anchor.originY())));
-        objects.add("position.z", animated(frames, frame -> frame.z() - (anchor == null ? 0 : anchor.originZ())));
-        objects.add("yaw", animated(frames, CameraFrame::yaw));
-        objects.add("pitch", animated(frames, CameraFrame::pitch));
-        objects.add("roll", animated(frames, CameraFrame::roll));
-        objects.add("fov", animated(frames, CameraFrame::fov));
+        double baseX = !relative ? 0 : origin == Shot.Source.PLAYER ? request.x() : subject.originX();
+        double baseY = !relative ? 0 : origin == Shot.Source.PLAYER ? request.y() : subject.originY();
+        double baseZ = !relative ? 0 : origin == Shot.Source.PLAYER ? request.z() : subject.originZ();
+        List<CameraFrame> positions = List.of(frames.get(0), lastTimeFrame(frames));
+        if (rig.geometry() != null) {
+            JsonObject binding = new JsonObject();
+            binding.addProperty("id", "rail_" + paths.size());
+            binding.addProperty("clip", shot.id());
+            binding.addProperty("from", 0);
+            binding.addProperty("to", duration);
+            binding.add("geometry", rig.geometry());
+            if (rig.timing() != null) binding.add("timing", rig.timing());
+            paths.add(binding);
+        }
+        objects.add("position.x", animated(positions, frame -> frame.x() - baseX));
+        objects.add("position.y", animated(positions, frame -> frame.y() - baseY));
+        objects.add("position.z", animated(positions, frame -> frame.z() - baseZ));
+        if (rig.focus() == Shot.Source.MANUAL) {
+            objects.add("yaw", channel(frames, CameraFrame::yaw));
+            objects.add("pitch", channel(frames, CameraFrame::pitch));
+        } else if (rig.focus() == Shot.Source.TANGENT || rig.focus() == Shot.Source.REVERSE) {
+            objects.add("orient", constant("tangent"));
+            if (rig.focus() == Shot.Source.REVERSE) objects.add("yaw_offset", constant(180));
+            objects.add("pitch_offset", channel(frames, CameraFrame::pitch));
+        } else if (rig.focus() == Shot.Source.WORLD) {
+            objects.add("look_at", constant("coordinate"));
+            objects.add("look_at_target_x", channel(frames, CameraFrame::targetX));
+            objects.add("look_at_target_y", channel(frames, CameraFrame::targetY));
+            objects.add("look_at_target_z", channel(frames, CameraFrame::targetZ));
+        } else {
+            boolean player = rig.focus() == Shot.Source.PLAYER;
+            double height = player ? request.eyeHeight() / 0.9 : subject.height();
+            double part = player ? 72 : 50;
+            double foot = player ? request.y() : subject.originY();
+            double centerX = player ? request.x() : subject.originX();
+            double centerZ = player ? request.z() : subject.originZ();
+            objects.add("look_at", constant("entity"));
+            objects.add("look_at_selector", constant(selector(rig.focus(), request)));
+            objects.add("look_at_part.y", constant(part));
+            objects.add("look_at_offset.x", channel(frames, frame -> frame.targetX() - centerX));
+            objects.add("look_at_offset.y", channel(frames, frame -> frame.targetY() - foot - height * part / 100));
+            objects.add("look_at_offset.z", channel(frames, frame -> frame.targetZ() - centerZ));
+            if (origin != rig.focus() && (previous == null || previous.rig().origin() != origin || previous.rig().focus() != rig.focus())) {
+                JsonObject inertia = new JsonObject();
+                inertia.addProperty("type", "inertia");
+                inertia.addProperty("stiffness", origin == Shot.Source.PLAYER ? 95 : 125);
+                inertia.addProperty("damping", 1.0);
+                JsonObject motion = new JsonObject();
+                motion.add("value", inertia);
+                objects.add("motion_yaw", motion);
+                objects.add("motion_pitch", motion);
+            }
+        }
+        objects.add("roll", channel(frames, CameraFrame::roll));
+        objects.add("fov", channel(frames, CameraFrame::fov));
 
         JsonObject clip = new JsonObject();
         clip.addProperty("id", shot.id());
@@ -214,6 +257,25 @@ public final class IcScriptWriter {
         clip.addProperty("duration", duration);
         clip.add("objects", objects);
         return clip;
+    }
+
+    private static String selector(Shot.Source source, CaptureRequest request) {
+        return source == Shot.Source.PLAYER ? "@s" : "uuid:" + Objects.requireNonNull(request.subject().identity());
+    }
+
+    private static CameraFrame lastTimeFrame(List<CameraFrame> frames) {
+        return frames.get(frames.size() - 1);
+    }
+
+    private static JsonObject channel(List<CameraFrame> frames, ToDoubleFunction<CameraFrame> selector) {
+        double first = selector.applyAsDouble(frames.get(0));
+        double last = selector.applyAsDouble(lastTimeFrame(frames));
+        double duration = lastTimeFrame(frames).time();
+        for (CameraFrame frame : frames) {
+            double interpolated = first + (last - first) * frame.time() / duration;
+            if (Math.abs(selector.applyAsDouble(frame) - interpolated) > 0.0001) return animated(frames, selector);
+        }
+        return Math.abs(first - last) < 0.0001 ? constant(first) : animated(List.of(frames.get(0), lastTimeFrame(frames)), selector);
     }
 
     private static JsonObject animated(List<CameraFrame> frames, ToDoubleFunction<CameraFrame> selector) {

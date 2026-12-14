@@ -4,6 +4,7 @@ import com.immersivecinematics.some_cinematics.analysis.Location;
 import com.immersivecinematics.some_cinematics.analysis.Tunnels;
 import com.immersivecinematics.some_cinematics.world.CaveBounds;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.FluidTags;
 
 import java.util.BitSet;
 import java.util.List;
@@ -16,6 +17,7 @@ final class CaveSurvey {
     private final boolean eastward;
     private final int startX, startZ;
     private final BitSet air = new BitSet(SPAN * HEIGHT);
+    private final BitSet water = new BitSet(), lava = new BitSet();
     private int startY, next;
 
     CaveSurvey(Location site, CaveBounds bounds, int side) {
@@ -43,10 +45,12 @@ final class CaveSurvey {
             int bottom = Math.max(bounds.bottom(), (int) site.centerY() - 48);
             int top = Math.min(bounds.top(), (int) site.centerY() + 49);
             for (int height = bottom; height < top; height++) {
-                open = column.getBlock(height).isAir() ? open + 1 : 0;
+                var state = column.getBlock(height);
+                open = !state.blocksMotion() ? open + 1 : 0;
                 if (open < 6) continue;
                 int middle = height - open / 2;
-                double score = Math.min(28, open) - Math.abs(middle - site.centerY()) * 0.65;
+                double score = Math.min(28, open) - Math.abs(middle - site.centerY()) * 0.65
+                        - (column.getBlock(middle).getFluidState().isEmpty() ? 0 : 24);
                 if (score > rank) {
                     best = middle;
                     rank = score;
@@ -57,7 +61,13 @@ final class CaveSurvey {
         }
         for (int layer = 0; layer < HEIGHT; layer++) {
             int height = startY + layer;
-            if (bounds.contains(height) && column.getBlock(height).isAir()) air.set(layer * SPAN + next);
+            if (!bounds.contains(height)) continue;
+            var state = column.getBlock(height);
+            if (state.blocksMotion()) continue;
+            int cell = layer * SPAN + next;
+            air.set(cell);
+            if (state.getFluidState().is(FluidTags.WATER)) water.set(cell);
+            if (state.getFluidState().is(FluidTags.LAVA)) lava.set(cell);
         }
         return ++next == SPAN;
     }
@@ -65,7 +75,7 @@ final class CaveSurvey {
     Location result() {
         if (next != SPAN) return null;
         List<Tunnels.Route> routes = Tunnels.find(startX, startY, startZ, eastward ? SPAN : 1, HEIGHT, eastward ? 1 : SPAN,
-                air, startX + 0.5, startY + HEIGHT / 2 + 0.5, startZ + 0.5);
+                air, new BitSet(), water, lava, startX + 0.5, startY + HEIGHT / 2 + 0.5, startZ + 0.5);
         for (var route : routes) {
             if (route.points().size() > Location.MAX_POINTS) continue;
             return new Location(site.id(), site.structure(), site.centerX(), site.centerY(), site.centerZ(),

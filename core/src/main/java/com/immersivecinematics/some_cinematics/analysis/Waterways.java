@@ -238,6 +238,7 @@ public final class Waterways {
         private final int[] componentCells;
         private final int[] queue;
         private final int[] bankDistance;
+        private final boolean[] skeleton;
         private final int[] distance;
         private final int[] parent;
         private final int[] pathCells;
@@ -278,6 +279,7 @@ public final class Waterways {
             }
             buildBanks();
             collectComponents();
+            skeleton = thinChannels();
         }
 
         private int step(int index, int direction) {
@@ -365,10 +367,68 @@ public final class Waterways {
                 return false;
             }
             return switch (mode) {
-                case SKELETON -> bankDistance[index] >= 2;
+                case SKELETON -> skeleton[index];
                 case SHORE -> bankDistance[index] == 1;
                 case WATER -> true;
             };
+        }
+
+        private static final int[] RING = {3, 5, 0, 4, 1, 6, 2, 7};
+
+        private boolean[] thinChannels() {
+            boolean[] line = new boolean[count];
+            for (int cell = 0; cell < count; cell++) {
+                line[cell] = water[cell] && bankDistance[cell] > 0 && componentSizes[component[cell]] >= MIN_COMPONENT_CELLS;
+            }
+            boolean changed;
+            do {
+                changed = false;
+                for (int pass = 0; pass < 2; pass++) {
+                    int pending = 0;
+                    for (int cell = 0; cell < count; cell++) {
+                        if (!line[cell]) continue;
+                        int mask = neighbors(line, cell);
+                        int degree = Integer.bitCount(mask);
+                        if (degree < 2 || degree > 6) continue;
+                        int rotated = ((mask << 1) & 255) | (mask >>> 7);
+                        if (Integer.bitCount(mask & ~rotated) != 1) continue;
+                        int first = pass == 0 ? 0x15 : 0x45, second = pass == 0 ? 0x54 : 0x51;
+                        if ((mask & first) != first && (mask & second) != second) queue[pending++] = cell;
+                    }
+                    for (int index = 0; index < pending; index++) line[queue[index]] = false;
+                    changed |= pending > 0;
+                }
+            } while (changed);
+            for (int cell = 0; cell < count; cell++) {
+                if (!line[cell] || Integer.bitCount(neighbors(line, cell)) != 1) continue;
+                int length = 0, previous = -1, cursor = cell;
+                int limit = Math.min(8, Math.max(3, bankDistance[cell] + 1));
+                while (length < limit) {
+                    int mask = neighbors(line, cursor);
+                    if (Integer.bitCount(mask) > 2) {
+                        for (int index = 0; index < length; index++) line[queue[index]] = false;
+                        break;
+                    }
+                    int next = -1;
+                    for (int bit = 0; bit < 8; bit++) {
+                        if ((mask & (1 << bit)) != 0 && step(cursor, RING[bit]) != previous) next = step(cursor, RING[bit]);
+                    }
+                    if (next < 0) break;
+                    queue[length++] = cursor;
+                    previous = cursor;
+                    cursor = next;
+                }
+            }
+            return line;
+        }
+
+        private int neighbors(boolean[] line, int cell) {
+            int mask = 0;
+            for (int bit = 0; bit < 8; bit++) {
+                int next = step(cell, RING[bit]);
+                if (next >= 0 && line[next] && component[cell] == component[next] && continues(cell, next)) mask |= 1 << bit;
+            }
+            return mask;
         }
 
         private int countEligible(int id, Mode mode) {
@@ -548,8 +608,9 @@ public final class Waterways {
 
         private boolean hasBothBanks(int[] cells, int position) {
             int cell = cells[position];
-            int before = cells[Math.max(0, position - 1)];
-            int after = cells[Math.min(cells.length - 1, position + 1)];
+            int span = Math.min(6, Math.max(2, bankDistance[cell] / 2));
+            int before = cells[Math.max(0, position - span)];
+            int after = cells[Math.min(cells.length - 1, position + span)];
             double beforeX = minimumX + before % size + 0.5;
             double beforeZ = minimumZ + before / size + 0.5;
             double afterX = minimumX + after % size + 0.5;
@@ -611,8 +672,9 @@ public final class Waterways {
             List<RiverAxis.Point> points = new ArrayList<>(cells.length);
             for (int position = 0; position < cells.length; position++) {
                 int cell = cells[position];
-                int before = cells[Math.max(0, position - 1)];
-                int after = cells[Math.min(cells.length - 1, position + 1)];
+                int span = Math.min(6, Math.max(2, bankDistance[cell] / 2));
+                int before = cells[Math.max(0, position - span)];
+                int after = cells[Math.min(cells.length - 1, position + span)];
                 double beforeX = minimumX + before % size + 0.5;
                 double beforeZ = minimumZ + before / size + 0.5;
                 double afterX = minimumX + after % size + 0.5;
@@ -641,7 +703,7 @@ public final class Waterways {
                     width = 1.0;
                 }
                 if (kind == Kind.RIVER && left > 0 && right > 0 && width <= 36) {
-                    double shift = (right - left) * 0.5;
+                    double shift = Math.max(-width * 0.18, Math.min(width * 0.18, (right - left) * 0.5));
                     worldX += normalX * shift;
                     worldZ += normalZ * shift;
                 }

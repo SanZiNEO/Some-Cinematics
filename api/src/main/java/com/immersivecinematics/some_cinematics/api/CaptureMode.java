@@ -27,5 +27,6 @@ public enum CaptureMode {
     LAKE,
     PORTRAIT,
     STILL,
-    CAVE
+    CAVE,
+    LIGHT
 }
