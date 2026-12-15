@@ -8,6 +8,7 @@
   "client": [
     "scene.WorldLoadMixin",
     "scene.PositionMixin",
+    "scene.RemoteViewMixin",
     "scene.RespawnMixin",
     "scene.LoadingScreenMixin",
     "scene.DeathCameraMixin",

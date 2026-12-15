@@ -30,6 +30,9 @@ public final class GameInput {
     public static boolean held(Minecraft client) {
         if (!focused(client)) return false;
         var keys = client.options;
+        var movement = client.player.input;
+        if (movement != null && (Math.abs(movement.forwardImpulse) > 0.01 || Math.abs(movement.leftImpulse) > 0.01
+                || movement.jumping || movement.shiftKeyDown)) return true;
         return keys.keyUp.isDown() || keys.keyDown.isDown() || keys.keyLeft.isDown() || keys.keyRight.isDown()
                 || keys.keyJump.isDown() || keys.keyShift.isDown() || keys.keySprint.isDown()
                 || keys.keyAttack.isDown() || keys.keyUse.isDown() || keys.keyPickItem.isDown();

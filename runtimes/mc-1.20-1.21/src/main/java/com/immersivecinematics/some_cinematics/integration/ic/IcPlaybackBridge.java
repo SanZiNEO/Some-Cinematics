@@ -124,6 +124,18 @@ public final class IcPlaybackBridge implements PlaybackObserver {
     public boolean finishedNaturally() { return ended == CompletionReason.FINISHED; }
     public boolean lostCamera() { return modifier.failed() && ended == null; }
 
+    public boolean away() {
+        if (take == null || !IcLocalPlayback.followsCamera()) return false;
+        var request = take.request();
+        if (!world.getChunkSource().hasChunk((int) Math.floor(request.x()) >> 4, (int) Math.floor(request.z()) >> 4)) return true;
+        double elapsed = progress;
+        for (var shot : take.shots()) {
+            if (elapsed < shot.duration()) return shot.family().startsWith("distant");
+            elapsed -= shot.duration();
+        }
+        return false;
+    }
+
     private void clear() {
         IcLocalPlayback.release(take.scriptId(), instanceId);
         modifier.clear();

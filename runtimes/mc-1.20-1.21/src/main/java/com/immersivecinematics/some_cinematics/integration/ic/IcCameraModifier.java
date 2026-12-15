@@ -128,7 +128,8 @@ final class IcCameraModifier implements CameraModifier {
             }
         }
         if (preview == null) return null;
-        if (IcLocalPlayback.followsCamera() && !world.hasChunkAt(net.minecraft.core.BlockPos.containing(original.position()))) {
+        if (IcLocalPlayback.followsCamera() && !world.getChunkSource().hasChunk(Mth.floor(original.position().x) >> 4,
+                Mth.floor(original.position().z) >> 4)) {
             solver.reset();
             return null;
         }

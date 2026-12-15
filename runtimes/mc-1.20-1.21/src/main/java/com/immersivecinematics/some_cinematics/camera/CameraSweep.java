@@ -25,7 +25,9 @@ public final class CameraSweep implements Shapes.DoubleLineConsumer, LiveCamera.
         bounds = CaveBounds.of(level);
     }
 
-    @Override public boolean loaded(Vec3 eye) { return level.hasChunkAt(BlockPos.containing(eye)); }
+    @Override public boolean loaded(Vec3 eye) {
+        return level.getChunkSource().hasChunk(Mth.floor(eye.x) >> 4, Mth.floor(eye.z) >> 4);
+    }
 
     @Override public boolean obstructed(Vec3 eye, Vec3 target) {
         var player = Minecraft.getInstance().player;
@@ -47,7 +49,7 @@ public final class CameraSweep implements Shapes.DoubleLineConsumer, LiveCamera.
         if ((long) (maxX - minX + 1) * (maxY - minY + 2) * (maxZ - minZ + 1) > 512) return 0;
         for (int east = minX; east <= maxX; east++) {
             for (int south = minZ; south <= maxZ; south++) {
-                if (!level.hasChunkAt(cell.set(east, minY, south))) return 0;
+                if (!level.getChunkSource().hasChunk(east >> 4, south >> 4)) return 0;
                 for (int height = Math.max(bounds.bottom(), minY - 1); height <= maxY; height++) {
                     var state = level.getBlockState(cell.set(east, height, south));
                     if (state.isAir()) continue;

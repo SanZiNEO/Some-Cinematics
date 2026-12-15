@@ -217,7 +217,7 @@ public final class SomeCinematicsClient {
         if (subject == null || instance == null || !instance.client.isSameThread() || !instance.settings.auto
                 || !instance.settings.rival || instance.events.waiting() || instance.session != null
                 || instance.client.screen != null || instance.client.getOverlay() != null || instance.client.isPaused()
-                || instance.player == null || instance.lastPosition == null || instance.lastPosition.distanceToSqr(instance.player.position()) > 0.0001) return false;
+                || instance.player == null || instance.lastPosition == null || GameInput.held(instance.client)) return false;
         instance.start(CaptureMode.DUEL, false, subject, "");
         return instance.session != null;
     }
@@ -300,10 +300,16 @@ public final class SomeCinematicsClient {
         }
         finishRecording();
         if (player == null || level == null) return;
-        events.observe(level, player, lastPosition);
-        boolean moved = lastPosition != null && lastPosition.distanceToSqr(player.position()) > 0.0001;
-        lastPosition = player.position();
-        CaptureMode arrival = events.ready(player, moved);
+        boolean remote = playback.away();
+        CaptureMode arrival = null;
+        if (remote) {
+            lastPosition = null;
+        } else {
+            events.observe(level, player, lastPosition);
+            boolean moved = lastPosition != null && lastPosition.distanceToSqr(player.position()) > 0.0001;
+            lastPosition = player.position();
+            arrival = events.ready(player, moved);
+        }
         if (client.screen != null || client.getOverlay() != null || !player.isAlive()) {
             interrupt();
             return;
@@ -328,16 +334,14 @@ public final class SomeCinematicsClient {
         }
         if (session == null && (!settings.auto || !settings.idle)) return;
         CaptureMode mode = session == null ? CaptureMode.AFK : session.request.intent().mode();
-        boolean intro = isIntro(mode);
-        boolean movedInterrupt = moved && mode != CaptureMode.RIDE && !intro;
         boolean paused = client.isPaused();
         boolean yield = playback.shouldYield();
         boolean occupied = !playback.playing() && playback.occupied();
-        boolean active = activePlayer(mode);
-        boolean danger = (session != null || idleTicks % 10 == 0) && danger();
-        boolean invalid = recording != null && !validSubject(recording.take());
-        if (movedInterrupt || paused || yield || occupied || active || danger || invalid) {
-            interrupt("moved=" + movedInterrupt + " paused=" + paused + " yield=" + yield
+        boolean active = remote ? GameInput.held(client) || player.hurtTime > 0 : activePlayer(mode);
+        boolean danger = !remote && (session != null || idleTicks % 10 == 0) && danger();
+        boolean invalid = !remote && recording != null && !validSubject(recording.take());
+        if (paused || yield || occupied || active || danger || invalid) {
+            interrupt("input=" + GameInput.held(client) + " paused=" + paused + " yield=" + yield
                     + " occupied=" + occupied + " active=" + active + " danger=" + danger + " invalid=" + invalid);
             return;
         }
@@ -345,8 +349,8 @@ public final class SomeCinematicsClient {
             if (!playback.playing() && ++idleTicks >= settings.idleSeconds * 20) start(CaptureMode.AFK, false, null, "");
             return;
         }
-        session.advance();
-        int deadline = mode == CaptureMode.DIMENSION_INTRO ? 60 : mode == CaptureMode.WORLD_INTRO ? 50 : 25;
+        if (!remote) session.advance();
+        int deadline = mode == CaptureMode.DIMENSION_INTRO || mode == CaptureMode.WORLD_INTRO ? 65 : 25;
         if (!session.manual && !session.continuous && !playback.playing() && session.preparing > deadline) interrupt();
         else playReady();
     }
