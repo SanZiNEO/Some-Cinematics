@@ -66,6 +66,7 @@ final class Brain {
                 var option = card.option();
                 double duration = base + unit * cut.points;
                 boolean hold = mode == CaptureMode.STILL || card.type() == Type.STILL || idle && card.type() == Type.VIEW
+                        && !VisibilityProfile.applicable(option)
                         && random.nextDouble() < (reduced ? 0.65 : 0.14);
                 String family = option.family() + "_" + option.place() + (hold ? "_still" : "");
                 Shot shot = rails.plan("shot_" + shots.size(), family, duration, option.label(), card.path(cut.points, hold));
@@ -100,7 +101,12 @@ final class Brain {
 
     private Shot express(Shot shot, Cut cut, boolean hold, double intensity) {
         Card card = cut.card;
-        var decision = new Shot.Decision(card.image().scene(), card.image().candidate(), cut.points, cut.intent,
+        String intent = cut.intent;
+        if (VisibilityProfile.applicable(card.option())) {
+            var profile = VisibilityProfile.measure(terrain, card.option().box(), shot::view, phase);
+            if (profile.intent() != null) intent = profile.intent();
+        }
+        var decision = new Shot.Decision(card.image().scene(), card.image().candidate(), cut.points, intent,
                 "neutral", card.recall().novelty());
         return CameraLanguage.express(shot, decision, mode, reduced || hold, intensity, phase);
     }
@@ -136,7 +142,8 @@ final class Brain {
                 for (var tier : pool.tiers.entrySet()) {
                     int points = tier.getKey();
                     if (points > budget - spent) continue;
-                    for (Card card : tier.getValue()) {
+                    for (var offer : tier.getValue()) {
+                        Card card = offer.card();
                         if (fresh && card.recall().cooling() || rejected.contains(card)) continue;
                         if (idle && card.type() == Type.DISTANT && spent + points > budget - 3) continue;
                         Double value = values.get(card);
@@ -146,7 +153,8 @@ final class Brain {
                         }
                         if (!Double.isFinite(value)) continue;
                         double desired = card.limit() * (0.67 + 0.22 * card.recall().novelty());
-                        double gain = value - 0.34 * Math.abs(points - desired) - (last == points ? 0.4 : 0);
+                        double gain = value + expression(offer.visibility(), spent, spent + points == budget)
+                                - 0.34 * Math.abs(points - desired) - (last == points ? 0.4 : 0);
                         double score = sequence.score + points * (gain + random.nextDouble(-0.35, 0.35));
                         List<Sequence> next = beams.get(spent + points);
                         if (next.size() == WIDTH && score <= next.get(WIDTH - 1).score) continue;
@@ -173,6 +181,18 @@ final class Brain {
             return selected.ordered();
         }
         return List.of();
+    }
+
+    private double expression(VisibilityProfile profile, int spent, boolean end) {
+        if (profile.intent() == null) return profile.score();
+        double emphasis = switch (profile.intent()) {
+            case "emerge_from_depth", "descend_into_water", "reveal" -> spent == 0 || intro ? 0.52 : 0.12;
+            case "recede_into_depth", "surface", "conceal" -> end ? 0.52 : 0;
+            case "silhouette" -> idle || reduced ? 0.48 : 0.12;
+            case "glimpse" -> spent > 0 && !end ? 0.42 : 0;
+            default -> 0;
+        };
+        return profile.score() + emphasis;
     }
 
     private double evaluate(Sequence sequence, Card card, int spent, int budget, boolean distant) {
