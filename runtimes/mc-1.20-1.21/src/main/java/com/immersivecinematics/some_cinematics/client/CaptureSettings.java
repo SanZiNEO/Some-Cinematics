@@ -3,6 +3,7 @@ package com.immersivecinematics.some_cinematics.client;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.LongSerializationPolicy;
+import com.google.gson.JsonParser;
 import com.immersivecinematics.some_cinematics.SomeCinematics;
 import com.immersivecinematics.some_cinematics.generation.CaptureRequest;
 import com.immersivecinematics.some_cinematics.generation.DurationProfile;
@@ -34,8 +35,9 @@ public final class CaptureSettings {
     public int introSeconds = 90;
     public int travelSeconds = 18;
     public int tourSeconds = 45;
-    public int deathSeconds = 12;
-    public int respawnSeconds = 6;
+    private int timingVersion = 1;
+    public int deathSeconds = (int) DurationProfile.DEFAULT.deathSeconds();
+    public double respawnSeconds = DurationProfile.DEFAULT.respawnSeconds();
     public int afkSegmentSeconds = 30;
     public int sceneSeconds = 15;
     public CaptureRequest.Preference preference = CaptureRequest.Preference.BALANCED;
@@ -47,9 +49,11 @@ public final class CaptureSettings {
             return new CaptureSettings();
         }
         try {
-            CaptureSettings settings = GSON.fromJson(Files.readString(path, StandardCharsets.UTF_8), CaptureSettings.class);
-            if (settings == null) {
-                return new CaptureSettings();
+            var json = JsonParser.parseString(Files.readString(path, StandardCharsets.UTF_8)).getAsJsonObject();
+            CaptureSettings settings = GSON.fromJson(json, CaptureSettings.class);
+            if (!json.has("timingVersion")) {
+                if (settings.deathSeconds == 12) settings.deathSeconds = (int) DurationProfile.DEFAULT.deathSeconds();
+                if (settings.respawnSeconds == 6) settings.respawnSeconds = DurationProfile.DEFAULT.respawnSeconds();
             }
             settings.normalize();
             return settings;
@@ -79,8 +83,9 @@ public final class CaptureSettings {
         introSeconds = introSeconds == 0 ? 90 : Math.max(60, Math.min(120, introSeconds));
         travelSeconds = travelSeconds == 0 ? 18 : Math.max(8, Math.min(40, travelSeconds));
         tourSeconds = tourSeconds == 0 ? 45 : Math.max(20, Math.min(90, tourSeconds));
-        deathSeconds = deathSeconds == 0 ? 12 : Math.max(5, Math.min(15, deathSeconds));
-        respawnSeconds = respawnSeconds == 0 ? 6 : Math.max(3, Math.min(8, respawnSeconds));
+        deathSeconds = deathSeconds == 0 ? (int) DurationProfile.DEFAULT.deathSeconds() : Math.max(1, Math.min(15, deathSeconds));
+        respawnSeconds = respawnSeconds == 0 || !Double.isFinite(respawnSeconds) ? DurationProfile.DEFAULT.respawnSeconds()
+                : Math.round(Math.max(1, Math.min(8, respawnSeconds)) * 10) / 10.0;
         afkSegmentSeconds = afkSegmentSeconds == 0 ? 30 : Math.max(15, Math.min(60, afkSegmentSeconds));
         sceneSeconds = sceneSeconds == 0 ? 15 : Math.max(8, Math.min(30, sceneSeconds));
         if (preference == null) {

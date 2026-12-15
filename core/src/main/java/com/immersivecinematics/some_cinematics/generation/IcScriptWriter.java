@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.immersivecinematics.some_cinematics.api.CaptureMode;
 
 import java.util.HashSet;
 import java.util.List;
@@ -13,6 +14,8 @@ import java.util.function.ToDoubleFunction;
 import java.util.regex.Pattern;
 
 public final class IcScriptWriter {
+    public static final String DEATH_MENU_EVENT = "some_cinematics:show_death_screen";
+    public static final String DEATH_MENU_CLIP = "sc_death_menu";
 
     private static final Pattern SCRIPT_ID = Pattern.compile("^[a-zA-Z0-9_]{1,32}$");
     private static final Pattern SHOT_ID = Pattern.compile("^[A-Za-z0-9_]{1,64}$");
@@ -72,10 +75,11 @@ public final class IcScriptWriter {
         meta.addProperty("play_mode", "interruptible");
         meta.addProperty("interruptible", true);
         meta.addProperty("skippable", false);
-        meta.addProperty("hold_at_end", false);
+        boolean death = request.intent().mode() == CaptureMode.DEATH;
+        meta.addProperty("hold_at_end", death);
         meta.addProperty("block_keyboard", false);
         meta.addProperty("block_mouse", false);
-        meta.addProperty("block_mob_ai", true);
+        meta.addProperty("block_mob_ai", !death && request.intent().mode() != CaptureMode.RESPAWN && request.intent().mode() != CaptureMode.DREAM);
         meta.addProperty("pause_when_game_paused", true);
         meta.add("screen_layers", screenLayers());
 
@@ -85,6 +89,7 @@ public final class IcScriptWriter {
 
         JsonArray tracks = new JsonArray();
         tracks.add(cameraTrack);
+        if (death) tracks.add(deathMenu(startTime));
         if (request.letterbox()) {
             tracks.add(letterboxTrack(startTime));
         }
@@ -119,6 +124,31 @@ public final class IcScriptWriter {
         root.add("timeline", timeline);
         if (!paths.isEmpty()) root.add("paths", paths);
         return GSON.toJson(root);
+    }
+
+    private static JsonObject deathMenu(double duration) {
+        var value = new JsonObject();
+        value.addProperty("event_type", DEATH_MENU_EVENT);
+        var key = new JsonObject();
+        key.addProperty("time", duration - Math.min(0.2, duration * 0.07));
+        key.add("value", value);
+        var keys = new JsonArray();
+        keys.add(key);
+        var events = new JsonObject();
+        events.add("keyframes", keys);
+        var objects = new JsonObject();
+        objects.add("mod_event", events);
+        var clip = new JsonObject();
+        clip.addProperty("id", DEATH_MENU_CLIP);
+        clip.addProperty("start_time", 0);
+        clip.addProperty("duration", duration);
+        clip.add("objects", objects);
+        var clips = new JsonArray();
+        clips.add(clip);
+        var track = new JsonObject();
+        track.addProperty("type", "MOD_EVENT");
+        track.add("clips", clips);
+        return track;
     }
 
     private static JsonObject titleClip(String title, double startTime, double duration, boolean primary) {

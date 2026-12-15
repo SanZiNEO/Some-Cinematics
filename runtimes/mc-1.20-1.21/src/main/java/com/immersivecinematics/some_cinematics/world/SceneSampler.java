@@ -51,6 +51,41 @@ public final class SceneSampler {
     private int catalogWait;
     private Terrain terrain;
 
+    public static Terrain transition(ClientLevel level, BlockPos center, boolean descent) {
+        int radius = 9, width = radius * 2 + 1, height = descent ? 84 : 14;
+        int base = center.getY() - 2;
+        var bounds = CaveBounds.of(level);
+        var snapshot = Terrain.builder(center.getX(), center.getZ(), radius).enclosed(level.dimensionType().hasCeiling());
+        var solids = new BitSet(width * width * height);
+        var leaves = new BitSet(width * width * height);
+        var probe = new BlockPos.MutableBlockPos();
+        for (int east = -radius; east <= radius; east++) {
+            for (int south = -radius; south <= radius; south++) {
+                if (east * east + south * south > radius * radius) continue;
+                int worldX = center.getX() + east, worldZ = center.getZ() + south;
+                var chunk = level.getChunkSource().getChunk(worldX >> 4, worldZ >> 4, ChunkStatus.FULL, false);
+                if (chunk == null) continue;
+                int ceiling = bounds.top();
+                for (int layer = 0; layer < height; layer++) {
+                    int index = (layer * width + south + radius) * width + east + radius;
+                    int worldY = base + layer;
+                    if (!bounds.contains(worldY)) {
+                        solids.set(index);
+                        continue;
+                    }
+                    BlockState state = blockAt(chunk, probe, worldX, worldY, worldZ);
+                    if (CameraMaterial.foliage(state)) leaves.set(index);
+                    if (CameraMaterial.permeable(state) || state.getCollisionShape(level, probe).isEmpty()) continue;
+                    solids.set(index);
+                    if (worldY >= center.getY() + 2) ceiling = Math.min(ceiling, worldY);
+                }
+                snapshot.set(worldX, worldZ, new Terrain.Column(center.getY(), ceiling, center.getY(), Terrain.DRY,
+                        center.getY(), ceiling == bounds.top()));
+            }
+        }
+        return snapshot.solids(base, width, height, solids).foliage(base, width, height, leaves).build();
+    }
+
     public SceneSampler(ClientLevel level, Vec3 origin, int radius, boolean landmarks, boolean cave, boolean wide, long seed) {
         this.level = Objects.requireNonNull(level, "level");
         Vec3 originValue = Objects.requireNonNull(origin, "origin");

@@ -114,7 +114,6 @@ final class Brain {
     private int budget(PointPool pool, double seconds) {
         double pace = switch (mode) {
             case AFK -> random.nextDouble(0.57, 0.8);
-            case DEATH -> 1.08;
             case TOUR, WORLD_INTRO, DIMENSION_INTRO -> 0.82;
             case TRAVEL -> 0.95;
             default -> 0.9;
@@ -236,7 +235,6 @@ final class Brain {
                 case SCENERY -> -2.2;
                 case BALANCED -> 0.65;
             };
-            if (mode == CaptureMode.DEATH) score += 2.5;
             if (idle && request.segment() == 1 && spent == 0) score += 1.35;
         }
         if (intro || mode == CaptureMode.TOUR || mode == CaptureMode.TRAVEL) {
@@ -252,7 +250,6 @@ final class Brain {
     }
 
     private String purpose(Card card, int spent, boolean end) {
-        if (mode == CaptureMode.DEATH && card.image().scene().equals("player")) return "loss";
         if (spent == 0 && (intro || mode == CaptureMode.TRAVEL || mode == CaptureMode.TOUR)) return "establish";
         if (end && card.image().scene().equals("player")) return "return";
         return switch (card.type()) {

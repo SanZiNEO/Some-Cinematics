@@ -22,6 +22,8 @@ import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.DeathScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
@@ -48,6 +50,7 @@ public final class SomeCinematicsClient {
     private static SomeCinematicsClient instance;
     private final Minecraft client = Minecraft.getInstance();
     private final IcPlaybackBridge playback = new IcPlaybackBridge(this::saveProgress);
+    private final DeathSequence death = new DeathSequence(playback);
     private final CaptureSettings settings = CaptureSettings.load();
     private final TakeStore store = new TakeStore(client.gameDirectory.toPath().resolve("some_cinematics"));
     private final ExecutorService storage = Executors.newSingleThreadExecutor(job -> {
@@ -195,10 +198,10 @@ public final class SomeCinematicsClient {
     }
 
     public static void onActivity() {
-        if (instance == null) return;
+        if (instance == null || instance.death.pending()) return;
         instance.events.cancel();
         instance.command = null;
-        instance.interrupt();
+        instance.interrupt("input");
     }
 
     public static void newSave(boolean created) {
@@ -227,8 +230,17 @@ public final class SomeCinematicsClient {
                 && instance.session.request.intent().mode() == CaptureMode.DUEL) instance.interrupt();
     }
 
-    public static float deathProgress() {
-        return instance == null || instance.playback.occupied() ? -1 : instance.events.deathProgress();
+    public static boolean deferDeathMenu(Screen screen) {
+        return instance != null && instance.client.isSameThread() && instance.settings.auto && instance.settings.death
+                && instance.death.defer(screen);
+    }
+
+    public static int deathDelay(DeathScreen screen) {
+        return instance == null ? 0 : instance.death.delay(screen);
+    }
+
+    public static boolean skipDeath(long window) {
+        return instance != null && window == instance.client.getWindow().getWindow() && instance.death.skip();
     }
 
     public static void loading(GuiGraphics graphics) {
@@ -290,7 +302,8 @@ public final class SomeCinematicsClient {
         Long seed = command == null ? null : command.seed();
         command = null;
         if (client.level != level || client.player != player) {
-            interrupt();
+            interrupt("world_or_player_changed");
+            death.clear();
             world = client.level == null ? null : worldKey();
             events.change(level, player, world);
             player = client.player;
@@ -299,8 +312,10 @@ public final class SomeCinematicsClient {
             lastTake = null;
             action = null;
         }
-        finishRecording();
         if (player == null || level == null) return;
+        if (death.pending() && session != null) interrupt("death");
+        if (death.update(() -> transition(CaptureMode.DEATH))) return;
+        finishRecording();
         boolean remote = playback.away();
         CaptureMode arrival = null;
         if (remote) {
@@ -329,7 +344,18 @@ public final class SomeCinematicsClient {
         if (arrival != null || events.waiting()) {
             idleTicks = 0;
             if (client.isPaused() || playback.occupied() || danger() || GameInput.held(client)) events.cancel();
-            else if (arrival == CaptureMode.RESPAWN) events.fade(arrival);
+            else if (arrival == CaptureMode.RESPAWN || arrival == CaptureMode.DREAM) {
+                if (!unsafe(arrival)) {
+                    try {
+                        Take take = transition(arrival);
+                        session = new Session(take.request(), false, settings.durationProfile());
+                        session.upcoming = CompletableFuture.completedFuture(new Prepared(take));
+                        playReady();
+                    } catch (Director.NoSubject unavailable) {
+                        interrupt("no_respawn_path");
+                    }
+                }
+            }
             else if (arrival != null) start(arrival, false, null, "");
             return;
         }
@@ -454,6 +480,19 @@ public final class SomeCinematicsClient {
 
     private void manual(CaptureMode mode) { start(mode, true, null, ""); }
 
+    private Take transition(CaptureMode mode) {
+        var bed = mode == CaptureMode.DREAM ? Subjects.resolve(player, mode, settings.radius, null) : null;
+        if (mode == CaptureMode.DREAM && bed == null) mode = CaptureMode.RESPAWN;
+        boolean departure = mode == CaptureMode.DEATH;
+        double aspect = Math.max(1, client.getWindow().getWidth()) / (double) Math.max(1, client.getWindow().getHeight());
+        var request = new CaptureRequest(new CaptureIntent(mode, ThreadLocalRandom.current().nextLong()), world,
+                level.dimension().location().toString(), player.getX(), player.getY(), player.getZ(), player.getYRot(),
+                player.getXRot(), player.getEyeHeight(), aspect, settings.preference, settings.reducedMotion, false,
+                1, "", settings.radius, bed, null, null, client.options.fov().get());
+        return Director.generate(request, SceneSampler.transition(level, player.blockPosition(), !departure),
+                java.util.Map.of(), List.of(), settings.durationProfile(), IcCurves::bind);
+    }
+
     private void again() {
         if (lastTake == null) {
             manual(CaptureMode.MANUAL);
@@ -482,10 +521,6 @@ public final class SomeCinematicsClient {
             return;
         }
         var subject = Subjects.resolve(player, mode, settings.radius, identity);
-        if (subject == null && mode == CaptureMode.DREAM) {
-            events.fade(CaptureMode.RESPAWN);
-            return;
-        }
         if (subject == null && (mode == CaptureMode.ENTITY || mode == CaptureMode.DUEL || mode == CaptureMode.RIDE)) {
             if (manual) message("no_target");
             return;

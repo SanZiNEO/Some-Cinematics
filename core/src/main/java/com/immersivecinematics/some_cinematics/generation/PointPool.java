@@ -150,7 +150,7 @@ final class PointPool {
 
     private static boolean eligible(CaptureMode mode, Candidate option) {
         return switch (mode) {
-            case AFK, DEATH, MANUAL, TRAVEL, STILL -> true;
+            case AFK, MANUAL, TRAVEL, STILL -> true;
             case WATER -> option.water() || option.family().startsWith("depth");
             case DIMENSION_INTRO, WORLD_INTRO, TOUR -> option.category() != CaptureMode.PORTRAIT;
             default -> option.matches(mode);

@@ -3,7 +3,15 @@ package com.immersivecinematics.some_cinematics.generation;
 public record CaptureRequest(CaptureIntent intent, String world, String dimension,
                              double x, double y, double z, double yaw, double pitch, double eyeHeight,
                              double aspect, Preference preference, boolean reducedMotion, boolean letterbox,
-                             int segment, String previous, int radius, Subject subject, String title, Motion entrance) {
+                             int segment, String previous, int radius, Subject subject, String title, Motion entrance,
+                             double normalFov) {
+    public CaptureRequest(CaptureIntent intent, String world, String dimension,
+                          double x, double y, double z, double yaw, double pitch, double eyeHeight,
+                          double aspect, Preference preference, boolean reducedMotion, boolean letterbox,
+                          int segment, String previous, int radius, Subject subject, String title, Motion entrance) {
+        this(intent, world, dimension, x, y, z, yaw, pitch, eyeHeight, aspect, preference, reducedMotion,
+                letterbox, segment, previous, radius, subject, title, entrance, 70);
+    }
     public enum Preference { BALANCED, PORTRAIT, SCENERY }
 
     public record Member(double x, double foot, double z, double width, double height) {}
@@ -45,15 +53,16 @@ public record CaptureRequest(CaptureIntent intent, String world, String dimensio
     public CaptureRequest {
         radius = Math.max(24, Math.min(96, radius));
         previous = previous == null ? "" : previous;
+        if (!Double.isFinite(normalFov) || normalFov <= 0) normalFov = 70;
     }
 
     public CaptureRequest next(String lastShot, Motion exit, Subject nextSubject) {
         return new CaptureRequest(intent, world, dimension, x, y, z, yaw, pitch, eyeHeight,
-                aspect, preference, reducedMotion, letterbox, segment + 1, lastShot, radius, nextSubject, title, exit);
+                aspect, preference, reducedMotion, letterbox, segment + 1, lastShot, radius, nextSubject, title, exit, normalFov);
     }
 
     public CaptureRequest withSeed(long seed) {
         return new CaptureRequest(new CaptureIntent(intent.mode(), seed), world, dimension, x, y, z, yaw,
-                pitch, eyeHeight, aspect, preference, reducedMotion, letterbox, segment, previous, radius, subject, title, entrance);
+                pitch, eyeHeight, aspect, preference, reducedMotion, letterbox, segment, previous, radius, subject, title, entrance, normalFov);
     }
 }

@@ -36,7 +36,7 @@ final class SceneEvents {
     private int sleepTicks;
     private int wakeWindow;
     private long lastDay;
-    private long deathStart;
+    private LocalPlayer positionedPlayer;
     private long fadeStart;
     private int fadeDuration;
     private int fadeColor;
@@ -52,11 +52,15 @@ final class SceneEvents {
     }
 
     void newSave(boolean created) { fresh = created; }
-    void positioned() { positionPacket = true; }
+    void positioned() {
+        positionPacket = true;
+        positionedPlayer = client.player;
+    }
     void respawnSent() {
         if (client.player == null || !client.player.isDeadOrDying()) return;
         died = true;
-        respawnRequested = client.screen instanceof DeathScreen && client.player.shouldShowDeathScreen()
+        respawnRequested = (client.screen instanceof DeathScreen || client.screen instanceof DeathScreen.TitleConfirmScreen)
+                && client.player.shouldShowDeathScreen()
                 && !client.player.level().getLevelData().isHardcore();
     }
     void cancel() { pending = null; fadeDuration = 0; }
@@ -66,7 +70,7 @@ final class SceneEvents {
         cancel();
         sleepTicks = wakeWindow = 0;
         charging = positionPacket = false;
-        deathStart = 0;
+        if (positionedPlayer != client.player) positionedPlayer = null;
         var level = client.level;
         var player = client.player;
         if (player == null || level == null) {
@@ -118,22 +122,16 @@ final class SceneEvents {
         if (!settings.auto) {
             cancel();
             died = charging = respawnRequested = false;
-            deathStart = 0;
             sourceTicks = sleepTicks = wakeWindow = 0;
             return;
         }
         if (!player.isAlive()) {
             cancel();
             died = true;
-            if (deathStart == 0 && settings.death && client.screen instanceof DeathScreen && !level.getLevelData().isHardcore()
-                    && player.shouldShowDeathScreen()) {
-                deathStart = Util.getMillis();
-            }
             return;
         }
         if (died) {
             died = respawnRequested = false;
-            deathStart = 0;
         }
         if (settings.sleep) {
             if (player.isSleeping()) {
@@ -191,11 +189,13 @@ final class SceneEvents {
             cancel();
             return null;
         }
-        if (moved || !player.level().hasChunkAt(player.blockPosition()) || !player.onGround() && !player.getAbilities().flying) {
+        boolean returning = pending == CaptureMode.RESPAWN || pending == CaptureMode.DREAM;
+        if (returning && positionedPlayer != player || !client.level.getChunkSource().hasChunk(player.getBlockX() >> 4, player.getBlockZ() >> 4)) return null;
+        if (!returning && (moved || !player.onGround() && !player.getAbilities().flying)) {
             stableTicks = 0;
             return null;
         }
-        if (++stableTicks < 2) return null;
+        if (!returning && ++stableTicks < 2) return null;
         CaptureMode result = pending;
         pending = null;
         return result;
@@ -205,12 +205,6 @@ final class SceneEvents {
         fadeStart = Util.getMillis();
         fadeDuration = mode == CaptureMode.TRAVEL ? 350 : 700;
         fadeColor = mode == CaptureMode.SLEEP ? 0xffdca4 : mode == CaptureMode.TRAVEL ? 0x614b95 : 0x0b1016;
-    }
-
-    float deathProgress() {
-        if (!settings.auto || !settings.death || deathStart == 0 || !died || !(client.screen instanceof DeathScreen)) return -1;
-        float progress = Math.min(1, (Util.getMillis() - deathStart) / (settings.dream ? 1350f : 950f));
-        return (1 - (1 - progress) * (1 - progress)) * (settings.reducedMotion ? 0.22f : 1);
     }
 
     void hud(GuiGraphics graphics) {

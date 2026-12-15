@@ -170,7 +170,7 @@ public final class SettingsScreen extends FrostedScreen {
         travelEdit = field("travel", Integer.toString(settings.travelSeconds), 3);
         tourEdit = field("tour", Integer.toString(settings.tourSeconds), 3);
         deathEdit = field("death", Integer.toString(settings.deathSeconds), 3);
-        respawnEdit = field("respawn", Integer.toString(settings.respawnSeconds), 3);
+        respawnEdit = field("respawn", Double.toString(settings.respawnSeconds), 3);
         afkEdit = field("afk_segment", Integer.toString(settings.afkSegmentSeconds), 3);
         sceneEdit = field("scene", Integer.toString(settings.sceneSeconds), 3);
     }
@@ -179,7 +179,7 @@ public final class SettingsScreen extends FrostedScreen {
         int fieldHeight = Math.min(18, Math.max(12, rowHeight - 2));
         var field = new EditBox(font, left + span / 2, cursor + (rowHeight - fieldHeight) / 2, span / 2 - 6, fieldHeight, SettingsLabels.text(key));
         field.setMaxLength(maxLength);
-        field.setFilter(text -> text.matches(maxLength == 20 ? "[+-]?\\d{0,19}" : "\\d*"));
+        field.setFilter(text -> text.matches(key.equals("respawn") ? "\\d?(\\.\\d?)?" : maxLength == 20 ? "[+-]?\\d{0,19}" : "\\d*"));
         field.setValue(value);
         field.setResponder(ignored -> error = null);
         cursor += rowHeight;
@@ -227,10 +227,10 @@ public final class SettingsScreen extends FrostedScreen {
             if (tour < 20 || tour > 90) throw new NumberFormatException();
             key = "death";
             int death = Integer.parseInt(deathEdit.getValue());
-            if (death < 5 || death > 15) throw new NumberFormatException();
+            if (death < 1 || death > 15) throw new NumberFormatException();
             key = "respawn";
-            int respawn = Integer.parseInt(respawnEdit.getValue());
-            if (respawn < 3 || respawn > 8) throw new NumberFormatException();
+            double respawn = Double.parseDouble(respawnEdit.getValue());
+            if (respawn < 1 || respawn > 8) throw new NumberFormatException();
             key = "afk_segment";
             int afk = Integer.parseInt(afkEdit.getValue());
             if (afk < 15 || afk > 60) throw new NumberFormatException();

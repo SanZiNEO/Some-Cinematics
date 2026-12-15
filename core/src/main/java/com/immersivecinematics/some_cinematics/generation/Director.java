@@ -111,8 +111,8 @@ public final class Director {
     private Take compose(CameraMemory memory, CameraMemory.Atmosphere atmosphere) {
         switch (mode) {
             case ENTITY, RIDE, GROUP, DUEL -> filmSubject(request.subject());
-            case DREAM -> returnToPlayer(Math.min(3.5, durations.respawnSeconds()));
-            case RESPAWN -> returnToPlayer(durations.respawnSeconds());
+            case DEATH -> shots.add(new SpatialCuts(request, terrain, rails).depart(durations.deathSeconds()));
+            case DREAM, RESPAWN -> shots.addAll(new SpatialCuts(request, terrain, rails).descend(durations.respawnSeconds()));
             case SLEEP -> returnToPlayer(1.4);
             case BUILDING, STRUCTURE -> {
                 scout();

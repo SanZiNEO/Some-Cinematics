@@ -11,6 +11,8 @@ import com.immersivecinematics.immersive_cinematics.control.FlightModeManager;
 import com.immersivecinematics.some_cinematics.generation.Take;
 import com.immersivecinematics.some_cinematics.generation.CameraMemory;
 import com.immersivecinematics.some_cinematics.SomeCinematics;
+import com.immersivecinematics.some_cinematics.generation.IcScriptWriter;
+import com.immersivecinematics.immersive_cinematics.script.event.EventClipRuntime;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 
@@ -30,6 +32,27 @@ public final class IcPlaybackBridge implements PlaybackObserver {
     private CompletionReason ended;
     private double progress;
     private String skippedClip;
+    private EventClipRuntime menuEvents;
+
+    public boolean bindMenu() {
+        if (instance == null) return false;
+        var clip = instance.script().findClip(IcScriptWriter.DEATH_MENU_CLIP);
+        if (clip == null) return false;
+        menuEvents = EventClipRuntime.compile(clip, instance);
+        return menuEvents.size() == 1 && IcScriptWriter.DEATH_MENU_EVENT.equals(menuEvents.record(0).eventType());
+    }
+
+    public boolean advanceMenu() {
+        if (menuEvents == null || instance == null || ended != null) return false;
+        var player = instance.player();
+        boolean due = menuEvents.advance(player.timelineTime()) > 0;
+        if (due && instance.isHoldAtEnd() && player.isFinished()) {
+            double end = player.holdElapsed();
+            player.beginSuspend();
+            instance.seekTo(end);
+        }
+        return due;
+    }
 
     public IcPlaybackBridge(DoubleConsumer onFinish) {
         this.onFinish = onFinish;
@@ -160,6 +183,7 @@ public final class IcPlaybackBridge implements PlaybackObserver {
     }
 
     private void clear() {
+        menuEvents = null;
         skippedClip = null;
         IcLocalPlayback.release(take.scriptId(), instanceId);
         modifier.clear();

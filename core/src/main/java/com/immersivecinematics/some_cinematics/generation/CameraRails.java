@@ -38,9 +38,13 @@ public final class CameraRails {
         boolean landscape = water || name.startsWith("edge_") || name.startsWith("biome_");
         boolean remote = name.startsWith("distant");
         boolean home = name.equals("return_home");
+        boolean descent = name.startsWith("descend_");
         boolean entity = request.subject() != null && request.subject().identity() != null;
         Source origin = Source.WORLD, focus = Source.WORLD;
-        if (name.startsWith("portrait") || name.startsWith("tableau_")) {
+        if (descent) {
+            origin = Source.PLAYER;
+            focus = name.equals("descend_return") ? Source.MANUAL : Source.PLAYER;
+        } else if (name.startsWith("portrait") || name.startsWith("tableau_")) {
             origin = name.startsWith("portrait") ? Source.PLAYER : Source.WORLD;
             focus = Source.PLAYER;
         } else if (entity && (name.startsWith("subject_") || name.startsWith("life_"))) {
@@ -72,18 +76,18 @@ public final class CameraRails {
             controls[index] = guide.apply(fraction).eye();
         }
         boolean orbit = moving && (name.startsWith("portraitArc") || name.matches("subject_(entity|group|ride|duel)"));
-        JsonObject timing = moving ? timing(home, passage || landscape) : null;
+        JsonObject timing = moving ? timing(home || name.equals("death_pull"), passage || landscape, descent) : null;
         Fit fit = fit(controls, orbit ? first.focus() : null, timing);
         int samples = moving ? Math.min(192, Math.max(12, (int) Math.ceil(length * 3))) : 1;
         if (!remote) {
             for (int attempt = 0; attempt < 4; attempt++) {
                 int blocked = firstBlocked(fit.sample, samples);
                 if (blocked < 0) break;
-                if (attempt == 3 || !bend(controls, fit.sample, blocked / (double) samples, home)) return null;
+                if (descent || name.equals("death_pull") || attempt == 3 || !bend(controls, fit.sample, blocked / (double) samples, home)) return null;
                 fit = fit(controls, null, timing);
             }
             var cast = Visibility.cast(request, focus, name);
-            if (!cast.isEmpty()) {
+            if (!cast.isEmpty() && !descent) {
                 boolean close = name.startsWith("subject_detail") || name.startsWith("portraitLock");
                 fit = improveView(fit, controls, cast, close, guide, samples);
                 if (fit == null) return null;
@@ -213,13 +217,14 @@ public final class CameraRails {
         return value;
     }
 
-    private static JsonObject timing(boolean home, boolean cruise) {
+    private static JsonObject timing(boolean home, boolean cruise, boolean descent) {
         JsonObject result = new JsonObject();
         result.addProperty("type", "keyframes");
         JsonArray points = new JsonArray();
         for (int index = 0; index <= 16; index++) {
             double time = index / 16.0;
-            double progress = home ? time * (2 - time) : time + (cruise ? 0.18 : 0.64) * time * (1 - time) * (2 * time - 1);
+            double progress = descent ? time * (0.72 + 0.28 * time)
+                    : home ? time * (2 - time) : time + (cruise ? 0.18 : 0.64) * time * (1 - time) * (2 * time - 1);
             JsonObject point = new JsonObject();
             point.addProperty("t", time);
             point.addProperty("s", progress);
