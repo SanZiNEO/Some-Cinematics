@@ -3,6 +3,7 @@ package com.immersivecinematics.some_cinematics.generation;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.immersivecinematics.some_cinematics.analysis.Terrain;
+import com.immersivecinematics.some_cinematics.api.CaptureMode;
 import com.immersivecinematics.some_cinematics.generation.Director.Point;
 import com.immersivecinematics.some_cinematics.generation.Director.View;
 import com.immersivecinematics.some_cinematics.generation.Shot.Source;
@@ -86,6 +87,12 @@ public final class CameraRails {
                 boolean close = name.startsWith("subject_detail") || name.startsWith("portraitLock");
                 fit = improveView(fit, controls, cast, close, guide, samples);
                 if (fit == null) return null;
+            }
+        }
+        if (request.intent().mode() == CaptureMode.AFK && !remote && !name.startsWith("horizon")) {
+            for (int index = 0; index <= samples; index++) {
+                Point eye = fit.sample.apply(index / (double) samples);
+                if (Math.hypot(eye.x() - request.x(), eye.z() - request.z()) > request.radius()) return null;
             }
         }
         if (moving && landscape && !name.contains("Bank") && !name.contains("Descend") && level(controls)) {

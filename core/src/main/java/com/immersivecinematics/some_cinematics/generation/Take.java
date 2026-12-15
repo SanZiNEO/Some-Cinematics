@@ -18,6 +18,7 @@ public record Take(CaptureRequest request, String scriptId, List<Shot> shots) {
     public boolean needsCameraCenter() {
         for (Shot shot : shots) {
             if (shot.family().startsWith("distant")) return true;
+            if (shot.family().startsWith("horizon")) continue;
             for (var frame : shot.frames()) {
                 if (Math.hypot(frame.x() - request.x(), frame.z() - request.z()) > request.radius() + 1) return true;
             }

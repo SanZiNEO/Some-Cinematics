@@ -31,6 +31,7 @@ public final class SceneSampler {
     private final double originY;
     private final Terrain.Builder terrainBuilder;
     private final LocationCatalog catalog;
+    private final HorizonSurvey horizon;
     private final Map<BlockState, Integer> materials = new java.util.IdentityHashMap<>();
     private final boolean underground;
     private final CaveBounds bounds;
@@ -49,7 +50,7 @@ public final class SceneSampler {
     private int catalogWait;
     private Terrain terrain;
 
-    public SceneSampler(ClientLevel level, Vec3 origin, int radius, boolean landmarks, boolean cave) {
+    public SceneSampler(ClientLevel level, Vec3 origin, int radius, boolean landmarks, boolean cave, boolean wide, long seed) {
         this.level = Objects.requireNonNull(level, "level");
         Vec3 originValue = Objects.requireNonNull(origin, "origin");
         if (radius < 0) {
@@ -61,6 +62,7 @@ public final class SceneSampler {
         this.bounds = CaveBounds.of(level);
         this.catalog = landmarks ? new LocationCatalog(level, centerX, centerZ, radius) : null;
         this.underground = level.dimensionType().hasCeiling() || belowSurface(level, centerX, centerZ, originY);
+        this.horizon = wide && !underground ? new HorizonSurvey(level, centerX, centerZ, radius, seed) : null;
         this.terrainBuilder = Terrain.builder(centerX, centerZ, radius).enclosed(underground);
         this.tunnelRadius = landmarks && (cave || underground || roofAbove(level, origin)) ? Math.min(28, radius) : 0;
         this.scanWidth = landmarks ? 2 * Math.max(tunnelRadius, Math.min(16, radius)) + 1 : 0;
@@ -116,7 +118,9 @@ public final class SceneSampler {
             processed++;
         }
         if (nextColumn >= offsetXValues.length) {
+            if (horizon != null && !horizon.advance(startedNanos + budgetNanos)) return false;
             if (catalog != null && !catalog.ready() && catalogWait++ < 5) return false;
+            if (horizon != null) horizon.finish(terrainBuilder);
             if (catalog != null) catalog.finish(terrainBuilder);
             terrainBuilder.solids(originBlockY - LOCAL_HEIGHT / 2, LOCAL_WIDTH, LOCAL_HEIGHT, occupied);
             int base = originBlockY - TUNNEL_HEIGHT / 2;

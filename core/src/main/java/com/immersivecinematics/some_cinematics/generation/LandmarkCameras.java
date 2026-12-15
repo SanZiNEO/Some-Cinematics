@@ -24,6 +24,7 @@ final class LandmarkCameras {
     private final double aspect;
     private final boolean letterbox;
     private final boolean still;
+    private final boolean local;
     private final int direction;
     private final long seed;
 
@@ -34,6 +35,7 @@ final class LandmarkCameras {
         aspect = Math.max(0.5, request.aspect());
         letterbox = request.letterbox();
         still = request.reducedMotion();
+        local = request.intent().mode() == CaptureMode.AFK || request.intent().mode() == CaptureMode.MANUAL;
         this.direction = direction;
         this.seed = seed;
     }
@@ -54,6 +56,18 @@ final class LandmarkCameras {
         }
         for (var structure : terrain.structures()) structure(results, structure);
         if (!enclosed) for (var route : BiomeEdges.find(terrain)) glide(results, route);
+        if (!enclosed) for (var vista : terrain.vistas()) {
+            var center = new Point(vista.x(), vista.y(), vista.z());
+            String family = vista.ring() == 0 ? "horizonSlide" : "horizonRise";
+            results.add(new Candidate(family, "h" + CameraMemory.address(center, 16), CaptureMode.BIOME,
+                    text("biome:" + vista.biome()), vista.score(), progress -> {
+                double phase = (progress - 0.5) * (still ? 0.12 : 1);
+                double side = phase * direction * (vista.ring() == 0 ? 11 : 6);
+                Point eye = center.offset(vista.yaw() + Math.PI / 2, side, vista.ring() * phase * 6);
+                Point focus = center.offset(vista.yaw(), 26, -vista.drop()).offset(vista.yaw() + Math.PI / 2, side * 0.34, 0);
+                return new View(eye, focus, vista.ring() == 0 ? 54 : 62, 0);
+            }));
+        }
     }
 
     private void structure(List<Candidate> results, Terrain.Structure structure) {
@@ -68,6 +82,7 @@ final class LandmarkCameras {
             for (int worldZ = structure.minZ(); worldZ <= structure.maxZ(); worldZ += step) {
                 var column = terrain.at(worldX, worldZ);
                 if (column == null || column.surface() > structure.maxY() + 3 || column.surface() < structure.minY() - 2) continue;
+                if (local && Math.max(width, depth) > terrain.radius() * 0.65 && column.built() < 1) continue;
                 double cost = Math.hypot(worldX - centerX, worldZ - centerZ) + 0.8 * Math.hypot(worldX - player.x(), worldZ - player.z())
                         - 3 * column.built();
                 if (cost < nearest) {
@@ -77,6 +92,12 @@ final class LandmarkCameras {
             }
         }
         if (focus == null) return;
+        if (local && Math.max(width, depth) > terrain.radius() * 0.65) {
+            double span = terrain.radius() * 0.5;
+            frame(results, "structure", CaptureMode.STRUCTURE, "structure:" + structure.id(), focus.x(), focus.z(),
+                    focus.y() - 3, focus.y() + 3, span, span, 0, 0.8);
+            return;
+        }
         frame(results, "structure", CaptureMode.STRUCTURE, "structure:" + structure.id(), centerX, centerZ,
                 structure.minY(), structure.maxY() + 1.0,
                 Math.max(width, depth), Math.min(width, depth), width > depth ? Math.PI / 2 : 0, 0.95);
@@ -201,7 +222,7 @@ final class LandmarkCameras {
         };
         if (!usable(path)) return;
         String label = text("biome:" + route.biome()) + (edge ? " / " + text("biome:" + route.neighbor()) : "");
-        String place = "b" + Integer.toUnsignedString((route.biome() + "|" + route.neighbor()).hashCode(), 36);
+        String place = "b" + CameraMemory.address(rail.at(start + travel * 0.5), 12);
         results.add(new Candidate(edge ? "edge" : "biome", place, edge ? CaptureMode.EDGE : CaptureMode.BIOME,
                 label, (edge ? 0.45 : 0.08) + 0.8 * route.score(), path));
     }
@@ -211,7 +232,7 @@ final class LandmarkCameras {
     }
 
     private String place(Point point) {
-        return "p" + Math.round((point.x() - player.x() + 128) / 6) + "z" + Math.round((point.z() - player.z() + 128) / 6);
+        return "p" + CameraMemory.address(point, 4);
     }
 
     private Terrain.Column at(Point point) {
@@ -225,10 +246,11 @@ final class LandmarkCameras {
     private boolean usable(DoubleFunction<View> path, boolean exterior) {
         for (int step = 0; step <= 10; step++) {
             Point eye = path.apply(step / 10.0).eye();
+            if (local && Math.hypot(eye.x() - player.x(), eye.z() - player.z()) > terrain.radius() - 1) return false;
             if (terrain.enclosed() && !terrain.clear(eye.x(), eye.y(), eye.z())) return false;
             var column = at(eye);
             if (exterior && column == null && Math.hypot(eye.x() - player.x(), eye.z() - player.z()) > terrain.radius()) continue;
-            if (column == null || eye.y() < Math.max(column.canopy(), column.water()) + 0.6
+            if (column == null || eye.y() < Math.max(column.canopy(), column.water()) + (exterior ? 2.15 : 0.6)
                     || !column.sky() && column.ceiling() > column.surface() && eye.y() > column.ceiling() - 0.4) return false;
         }
         return true;

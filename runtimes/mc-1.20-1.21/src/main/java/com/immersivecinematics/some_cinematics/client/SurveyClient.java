@@ -26,10 +26,11 @@ public final class SurveyClient {
 
     public static void connect(Predicate<Request> sender) { send = sender; }
 
-    SurveyClient(ClientLevel level, CaptureMode mode) {
+    SurveyClient(ClientLevel level, CaptureMode mode, boolean refresh) {
         this.level = level;
         Kind kind = switch (mode) {
-            case DIMENSION_INTRO -> Kind.DIMENSION;
+            case DIMENSION_INTRO, WORLD_INTRO, TOUR -> Kind.DIMENSION;
+            case AFK -> refresh ? Kind.DIMENSION : null;
             case STRUCTURE -> Kind.STRUCTURE;
             case BIOME -> Kind.BIOME;
             default -> null;
@@ -74,12 +75,13 @@ public final class SurveyClient {
     boolean waiting() { return pending == this; }
     boolean supported() { return supported; }
 
-    List<Location> resolve(Map<String, String> labels) {
-        for (var site : sites) {
+    List<Location> resolve(Map<String, String> labels, List<Location> cached) {
+        List<Location> selected = sites.isEmpty() ? cached : sites;
+        for (var site : selected) {
             String key = site.key().replace(':', '.').replace('/', '.');
             String shortName = site.id().substring(site.id().indexOf(':') + 1).replace('_', ' ');
             labels.put(site.key(), I18n.exists(key) ? I18n.get(key) : shortName);
         }
-        return sites;
+        return selected;
     }
 }

@@ -18,6 +18,7 @@ public final class Terrain {
     private final BitSet waterCells;
     private final BitSet lavaCells;
     private final List<Light> lights;
+    private final List<Vista> vistas;
     private final boolean enclosed;
 
     private Terrain(Builder snapshot) {
@@ -33,6 +34,7 @@ public final class Terrain {
         waterCells = snapshot.waterCells;
         lavaCells = snapshot.lavaCells;
         lights = List.copyOf(snapshot.lights);
+        vistas = List.copyOf(snapshot.vistas);
     }
 
     public static Builder builder(int centerX, int centerZ, int radius) {
@@ -71,6 +73,10 @@ public final class Terrain {
     public record Light(double x, double y, double z, int emission, int size) {}
 
     public List<Light> lights() { return lights; }
+
+    public record Vista(String biome, int ring, double x, double y, double z, double yaw, double drop, double score) {}
+
+    public List<Vista> vistas() { return vistas; }
 
     public boolean reachableLight(double east, double height, double south, Light source) {
         double distance = Math.hypot(Math.hypot(source.x - east, source.z - south), source.y - height);
@@ -147,6 +153,7 @@ public final class Terrain {
         private Volume solids;
         private BitSet openSky = new BitSet(), waterCells = new BitSet(), lavaCells = new BitSet();
         private final List<Light> lights = new ArrayList<>();
+        private final List<Vista> vistas = new ArrayList<>();
         private boolean enclosed;
 
         private Builder(int centerX, int centerZ, int radius) {
@@ -194,6 +201,11 @@ public final class Terrain {
 
         public Builder light(Light light) {
             lights.add(light);
+            return this;
+        }
+
+        public Builder vista(Vista vista) {
+            vistas.add(vista);
             return this;
         }
 

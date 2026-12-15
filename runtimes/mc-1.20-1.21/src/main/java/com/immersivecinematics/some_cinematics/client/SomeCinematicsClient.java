@@ -2,6 +2,8 @@ package com.immersivecinematics.some_cinematics.client;
 
 import com.immersivecinematics.some_cinematics.SomeCinematics;
 import com.immersivecinematics.some_cinematics.api.CaptureMode;
+import com.immersivecinematics.some_cinematics.analysis.Location;
+import com.immersivecinematics.some_cinematics.generation.CameraMemory;
 import com.immersivecinematics.some_cinematics.generation.CaptureIntent;
 import com.immersivecinematics.some_cinematics.generation.CaptureRequest;
 import com.immersivecinematics.some_cinematics.generation.Director;
@@ -79,6 +81,10 @@ public final class SomeCinematicsClient {
         final boolean continuous;
         final boolean manual;
         final DurationProfile profile;
+        final CameraMemory memory = new CameraMemory();
+        CameraMemory.Atmosphere atmosphere;
+        List<Location> distant = List.of();
+        int surveySegment;
         CaptureRequest request;
         SceneSampler sampler;
         SurveyClient survey;
@@ -94,6 +100,8 @@ public final class SomeCinematicsClient {
 
         void prepare(ClientLevel level, CaptureRequest request) {
             this.request = request;
+            atmosphere = new CameraMemory.Atmosphere(level.getDayTime(), level.isRaining(), level.isThundering(),
+                    level.dimensionType().hasSkyLight() && !level.dimensionType().hasCeiling());
             int radius = request.radius();
             Vec3 center = new Vec3(request.x(), request.y(), request.z());
             switch (request.intent().mode()) {
@@ -109,8 +117,16 @@ public final class SomeCinematicsClient {
                 case ENTITY, DUEL, GROUP, RIDE, DREAM -> false;
                 default -> true;
             };
-            this.sampler = new SceneSampler(level, center, radius, landmarks, request.intent().mode() == CaptureMode.CAVE);
-            this.survey = new SurveyClient(level, request.intent().mode());
+            CaptureMode mode = request.intent().mode();
+            boolean wide = switch (mode) {
+                case AFK, MANUAL, DIMENSION_INTRO, WORLD_INTRO, TRAVEL, TOUR, BIOME, STILL -> true;
+                default -> false;
+            };
+            this.sampler = new SceneSampler(level, center, radius, landmarks, mode == CaptureMode.CAVE, wide,
+                    request.intent().seed() ^ request.segment());
+            boolean refresh = mode == CaptureMode.AFK && (surveySegment == 0 || request.segment() - surveySegment >= 10);
+            if (refresh) surveySegment = request.segment();
+            this.survey = new SurveyClient(level, mode, refresh);
             this.upcoming = null;
             preparing = 0;
         }
@@ -122,9 +138,12 @@ public final class SomeCinematicsClient {
             survey.cancel();
             var terrain = sampler.result();
             var labels = new java.util.HashMap<>(sampler.labels());
-            var sites = survey.resolve(labels);
+            distant = survey.resolve(labels, distant);
+            List<Location> sites = distant.stream().filter(site -> !terrain.enclosed() || !site.route().isEmpty()).toList();
             CaptureRequest input = request;
-            upcoming = CompletableFuture.supplyAsync(() -> new Prepared(Director.generate(input, terrain, labels, sites, profile, IcCurves::bind)));
+            var conditions = atmosphere;
+            upcoming = CompletableFuture.supplyAsync(() -> new Prepared(Director.generate(input, terrain, labels, sites,
+                    profile, IcCurves::bind, memory, conditions)));
             sampler = null;
         }
     }
