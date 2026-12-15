@@ -121,6 +121,16 @@ public final class Terrain {
                 && volume.air.get((localY * volume.width + localZ) * volume.width + localX);
     }
 
+    public boolean waterAt(double worldX, double worldY, double worldZ) {
+        int east = (int) Math.floor(worldX), height = (int) Math.floor(worldY), south = (int) Math.floor(worldZ);
+        if (volume != null && volume.contains(east - centerX, height, south - centerZ)) {
+            int localX = east - centerX + volume.width / 2, localZ = south - centerZ + volume.width / 2;
+            return waterCells.get(((height - volume.baseY) * volume.width + localZ) * volume.width + localX);
+        }
+        Column column = at(east, south);
+        return !enclosed && column != null && worldY < column.water && worldY >= column.surface;
+    }
+
     private record Volume(int baseY, int width, int height, BitSet air) {
         boolean contains(int east, int level, int south) {
             return Math.abs(east) <= width / 2 && Math.abs(south) <= width / 2 && level >= baseY && level - baseY < height;

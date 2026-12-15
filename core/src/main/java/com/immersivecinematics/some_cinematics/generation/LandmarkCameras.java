@@ -179,7 +179,7 @@ final class LandmarkCameras {
             }
         }
         if (chosen != null) results.add(new Candidate(family, place, category, text(label),
-                0.4 + score * 0.84 + Math.min(0.25, best * 0.35), chosen));
+                0.4 + score * 0.84 + Math.min(0.25, best * 0.35), chosen, box));
     }
 
     private void valley(List<Candidate> results, Relief.Feature feature) {

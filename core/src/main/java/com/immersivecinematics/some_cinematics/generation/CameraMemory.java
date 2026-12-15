@@ -113,12 +113,7 @@ public final class CameraMemory {
             var decision = shot.decision();
             if (decision == null) continue;
             if (!decision.technique().equals("neutral")) intensity = 1;
-            var frames = shot.frames();
-            Image image = sample(terrain, aspect, decision.scene(), decision.candidate(), shot.family().split("_", 2)[0], fraction -> {
-                var frame = frames.get((int) Math.round(fraction * (frames.size() - 1)));
-                return new View(new Point(frame.x(), frame.y(), frame.z()), new Point(frame.targetX(), frame.targetY(), frame.targetZ()),
-                        frame.fov(), frame.roll());
-            });
+            Image image = sample(terrain, aspect, decision.scene(), decision.candidate(), shot.family().split("_", 2)[0], shot::view);
             history.addLast(new Exposure(image, phase, clock, shot.duration(), decision.points()));
             while (history.size() > 96) history.removeFirst();
         }

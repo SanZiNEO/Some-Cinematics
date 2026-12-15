@@ -13,6 +13,12 @@ public record Shot(String id, double duration, List<CameraFrame> frames, String 
 
     public enum Source { WORLD, PLAYER, ENTITY, TANGENT, REVERSE, MANUAL }
 
+    Director.View view(double fraction) {
+        var frame = frames.get((int) Math.round(fraction * (frames.size() - 1)));
+        return new Director.View(new Director.Point(frame.x(), frame.y(), frame.z()),
+                new Director.Point(frame.targetX(), frame.targetY(), frame.targetZ()), frame.fov(), frame.roll());
+    }
+
     public record Rig(Source origin, Source focus, JsonObject geometry, JsonObject timing) {
         public Rig {
             Objects.requireNonNull(origin);

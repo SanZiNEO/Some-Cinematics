@@ -31,7 +31,10 @@ public final class Director {
 
     record View(Point eye, Point focus, double fov, double roll) {}
     record Candidate(String family, String place, CaptureMode category, String label, double score,
-                     DoubleFunction<View> path) {
+                     DoubleFunction<View> path, Framing.Box box) {
+        Candidate(String family, String place, CaptureMode category, String label, double score, DoubleFunction<View> path) {
+            this(family, place, category, label, score, path, null);
+        }
         boolean water() { return category == CaptureMode.RIVER || category == CaptureMode.SHORE || category == CaptureMode.LAKE; }
         boolean matches(CaptureMode filter) {
             return category == filter || filter == CaptureMode.WATER && water()

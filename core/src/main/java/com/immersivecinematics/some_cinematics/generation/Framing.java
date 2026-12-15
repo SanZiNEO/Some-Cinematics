@@ -5,7 +5,13 @@ public final class Framing {
 
     private Framing() {}
 
-    public record Box(double length, double width, double height, double axis) {}
+    public record Box(double length, double width, double height, double axis) {
+        double edge(double azimuth) {
+            double along = Math.abs(Math.cos(axis - azimuth));
+            double across = Math.abs(Math.sin(axis - azimuth));
+            return 0.5 * Math.min(length / Math.max(0.001, along), width / Math.max(0.001, across));
+        }
+    }
 
     public static double distance(Box box, double azimuth, double elevation, double fov,
                                   double aspect, boolean letterbox, double fill) {
