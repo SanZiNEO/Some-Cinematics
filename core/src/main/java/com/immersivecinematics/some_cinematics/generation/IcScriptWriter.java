@@ -71,7 +71,7 @@ public final class IcScriptWriter {
         JsonObject meta = new JsonObject();
         meta.addProperty("id", scriptId);
         meta.addProperty("name", name);
-        meta.addProperty("listener", "player");
+        meta.addProperty("listener", "camera");
         meta.addProperty("play_mode", "interruptible");
         meta.addProperty("interruptible", true);
         meta.addProperty("skippable", false);
