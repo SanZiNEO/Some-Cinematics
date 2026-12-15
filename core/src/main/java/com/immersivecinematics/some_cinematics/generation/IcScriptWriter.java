@@ -222,12 +222,12 @@ public final class IcScriptWriter {
         boolean relative = origin != Shot.Source.WORLD;
         objects.add("position_mode", constant(relative ? "relative" : "absolute"));
         if (relative) {
-            objects.add("position_origin", constant(selector(origin, request)));
+            if (origin != Shot.Source.ACTIVATION) objects.add("position_origin", constant(selector(origin, request)));
             objects.add("position_space", constant("world"));
         }
-        double baseX = !relative ? 0 : origin == Shot.Source.PLAYER ? request.x() : subject.originX();
-        double baseY = !relative ? 0 : origin == Shot.Source.PLAYER ? request.y() : subject.originY();
-        double baseZ = !relative ? 0 : origin == Shot.Source.PLAYER ? request.z() : subject.originZ();
+        double baseX = !relative ? 0 : origin == Shot.Source.ENTITY ? subject.originX() : request.x();
+        double baseY = !relative ? 0 : origin == Shot.Source.ENTITY ? subject.originY() : request.y();
+        double baseZ = !relative ? 0 : origin == Shot.Source.ENTITY ? subject.originZ() : request.z();
         List<CameraFrame> positions = List.of(frames.get(0), lastTimeFrame(frames));
         if (rig.geometry() != null) {
             JsonObject binding = new JsonObject();
@@ -249,6 +249,12 @@ public final class IcScriptWriter {
             objects.add("orient", constant("tangent"));
             if (rig.focus() == Shot.Source.REVERSE) objects.add("yaw_offset", constant(180));
             objects.add("pitch_offset", channel(frames, CameraFrame::pitch));
+        } else if (rig.focus() == Shot.Source.ACTIVATION) {
+            objects.add("look_at", constant("player"));
+            objects.add("look_at_offset.space", constant("world"));
+            objects.add("look_at_offset.x", channel(frames, frame -> frame.targetX() - request.x()));
+            objects.add("look_at_offset.y", channel(frames, frame -> frame.targetY() - request.y()));
+            objects.add("look_at_offset.z", channel(frames, frame -> frame.targetZ() - request.z()));
         } else if (rig.focus() == Shot.Source.WORLD) {
             objects.add("look_at", constant("coordinate"));
             objects.add("look_at_target_x", channel(frames, CameraFrame::targetX));

@@ -21,6 +21,8 @@ final class SettingsLabels {
     }
 
     static Component mode(CaptureMode mode) {
-        return text("mode." + mode.name().toLowerCase(java.util.Locale.ROOT));
+        String name = mode.name().toLowerCase(java.util.Locale.ROOT);
+        if (net.minecraft.client.resources.language.I18n.exists("some_cinematics.settings.mode." + name)) return text("mode." + name);
+        return Component.translatable("some_cinematics.mode." + name);
     }
 }

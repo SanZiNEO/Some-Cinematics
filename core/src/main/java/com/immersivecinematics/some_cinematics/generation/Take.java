@@ -15,6 +15,20 @@ public record Take(CaptureRequest request, String scriptId, List<Shot> shots) {
         return IcScriptWriter.write(scriptId, "Some Cinematics · " + request.segment(), shots, request);
     }
 
+    public Take atPlaybackPoint(boolean entityAvailable) {
+        return new Take(request, scriptId, shots.stream().map(shot -> {
+            var rig = shot.rig();
+            var binding = new Shot.Rig(playbackSource(rig.origin(), entityAvailable), playbackSource(rig.focus(), entityAvailable),
+                    rig.geometry(), rig.timing());
+            return new Shot(shot.id(), shot.duration(), shot.frames(), shot.caption(), shot.family(), binding, shot.decision());
+        }).toList());
+    }
+
+    private static Shot.Source playbackSource(Shot.Source source, boolean entityAvailable) {
+        if (source == Shot.Source.WORLD || source == Shot.Source.ENTITY && !entityAvailable) return Shot.Source.ACTIVATION;
+        return source;
+    }
+
     public boolean needsCameraCenter() {
         for (Shot shot : shots) {
             if (shot.family().startsWith("distant")) return true;

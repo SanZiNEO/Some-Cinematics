@@ -172,8 +172,8 @@ public final class IcPlaybackBridge implements PlaybackObserver {
 
     public boolean away() {
         if (take == null || !IcLocalPlayback.followsCamera()) return false;
-        var request = take.request();
-        if (!world.getChunkSource().hasChunk((int) Math.floor(request.x()) >> 4, (int) Math.floor(request.z()) >> 4)) return true;
+        var player = Minecraft.getInstance().player;
+        if (player == null || !world.getChunkSource().hasChunk(player.getBlockX() >> 4, player.getBlockZ() >> 4)) return true;
         double elapsed = progress;
         for (var shot : take.shots()) {
             if (elapsed < shot.duration()) return shot.family().startsWith("distant");

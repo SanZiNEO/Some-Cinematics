@@ -138,6 +138,8 @@ public final class Director {
     }
 
     private double targetSeconds() {
+        if (durations.takeSeconds() > 0 && mode != CaptureMode.DEATH && mode != CaptureMode.RESPAWN
+                && mode != CaptureMode.DREAM && mode != CaptureMode.SLEEP) return durations.takeSeconds();
         return switch (mode) {
             case MANUAL, ENTITY, RIDE, DUEL, GROUP -> durations.sceneSeconds();
             case AFK -> durations.afkSegmentSeconds();
@@ -155,11 +157,10 @@ public final class Director {
         if (Math.abs(total - expected) < 1.0e-6) return;
         double reserved = shots.size() > 1 && shots.get(shots.size() - 1).family().equals("return_home")
                 ? shots.get(shots.size() - 1).duration() : 0;
-        if (reserved == 0 && shots.size() == 1 && shots.get(0).family().equals("return_home")) return;
         double factor = (expected - reserved) / (total - reserved);
         for (int index = 0; index < shots.size(); index++) {
             Shot old = shots.get(index);
-            if (old.family().equals("return_home")) continue;
+            if (reserved > 0 && old.family().equals("return_home")) continue;
             var frames = old.frames().stream().map(frame -> new CameraFrame(frame.time() * factor, frame.x(), frame.y(), frame.z(),
                     frame.yaw(), frame.pitch(), frame.roll(), frame.fov(), frame.targetX(), frame.targetY(), frame.targetZ())).toList();
             shots.set(index, new Shot(old.id(), old.duration() * factor, frames, old.caption(), old.family(), old.rig(), old.decision()));
@@ -172,7 +173,7 @@ public final class Director {
         var alternatives = candidates.stream().filter(option -> option.matches(mode) && option.place.equals(best.place)).toList();
         if (alternatives.stream().anyMatch(option -> option.family.startsWith("depth"))) {
             var brain = new Brain(request, memory, terrain, rails, random("director"), atmosphere.phase());
-            shots.addAll(brain.compose(alternatives, durations.sceneSeconds()));
+            shots.addAll(brain.compose(alternatives, durations.takeSeconds() > 0 ? durations.takeSeconds() : durations.sceneSeconds()));
             return;
         }
         for (String size : List.of("Wide", "Medium", "Near")) {
@@ -456,7 +457,7 @@ public final class Director {
             default -> 5.0;
         };
         if (mode == CaptureMode.DUEL && center.distance(player) <= 2) base = 5.0;
-        double scale = Math.max(0.5, durations.sceneSeconds() / base);
+        double scale = Math.max(0.5, targetSeconds() / base);
         if (mode == CaptureMode.DUEL && center.distance(player) > 2) {
             double axis = player.angle(center);
             double shoulder = axis + direction * RIGHT;

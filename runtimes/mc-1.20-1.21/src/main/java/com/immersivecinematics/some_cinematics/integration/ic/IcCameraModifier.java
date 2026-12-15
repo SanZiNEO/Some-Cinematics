@@ -36,11 +36,14 @@ final class IcCameraModifier implements CameraModifier {
     private boolean failed;
     private RailPreview preview;
     private Entity subject;
+    private Vec3 activationShift;
 
     void begin(Take next, ClientLevel level) {
         clear();
         take = next;
         world = level;
+        var request = next.request();
+        activationShift = Minecraft.getInstance().player.position().subtract(request.x(), request.y(), request.z());
         solver = new LiveCamera(new CameraSweep(level));
     }
 
@@ -118,6 +121,7 @@ final class IcCameraModifier implements CameraModifier {
     }
 
     private Vec3 shift(Shot.Source source) {
+        if (source == Shot.Source.ACTIVATION) return activationShift;
         Entity actor = entity(source);
         if (actor == null) return Vec3.ZERO;
         var request = take.request();
@@ -153,7 +157,8 @@ final class IcCameraModifier implements CameraModifier {
         if (eye == null || eye.distanceToSqr(original.position()) < 1e-10) return null;
         Vec3 offset = eye.subtract(original.position());
         float yaw = 0, pitch = 0;
-        if (preview.focus == Shot.Source.PLAYER || preview.focus == Shot.Source.ENTITY || preview.focus == Shot.Source.WORLD) {
+        if (preview.focus == Shot.Source.PLAYER || preview.focus == Shot.Source.ENTITY
+                || preview.focus == Shot.Source.WORLD || preview.focus == Shot.Source.ACTIVATION) {
             double depth = original.position().distanceTo(preview.target(local).add(targetShift));
             Vec3 delta = forward.scale(depth).subtract(offset);
             if (delta.lengthSqr() > 0.25) {

@@ -6,6 +6,7 @@ import com.immersivecinematics.some_cinematics.history.TakeStore;
 import com.immersivecinematics.some_cinematics.history.TakeStore.Entry;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.network.chat.Component;
 
@@ -14,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
@@ -29,7 +31,7 @@ final class HistoryScreen extends FrostedScreen {
     private final Executor storage;
     private final CaptureSettings settings;
     private final BiConsumer<Take, Action> select;
-    private final Runnable back;
+    private final Runnable openCapture, openSettings;
     private final String currentWorld;
     private final Map<String, Boolean> collapsed = new LinkedHashMap<>();
     private List<Entry> records = List.of();
@@ -45,13 +47,14 @@ final class HistoryScreen extends FrostedScreen {
     private EditBox searchBox;
 
     HistoryScreen(TakeStore store, Executor storage, CaptureSettings settings, BiConsumer<Take, Action> select,
-                  Runnable back, String currentWorld) {
+                  Runnable openCapture, Runnable openSettings, String currentWorld) {
         super(Component.translatable("some_cinematics.history.title"));
         this.store = store;
         this.storage = storage;
         this.settings = settings;
         this.select = select;
-        this.back = back;
+        this.openCapture = openCapture;
+        this.openSettings = openSettings;
         this.currentWorld = currentWorld;
         this.scope = currentWorld == null || currentWorld.isBlank() ? ALL : CURRENT;
     }
@@ -115,6 +118,8 @@ final class HistoryScreen extends FrostedScreen {
     private int rowButtonWidth() { return compact() ? 38 : 48; }
 
     private void toolbar() {
+        action(width - margin() - 141, 3, 83, 18, text("capture"), Style.MAIN, () -> false, openCapture);
+        button(width - margin() - 56, 3, 56, 18, text("settings"), openSettings);
         int top = 24, searchX = listX(), searchWidth = listWidth();
         if (compact()) {
             int filter = Math.min(96, width / 3);
@@ -123,8 +128,7 @@ final class HistoryScreen extends FrostedScreen {
             searchWidth = width - searchX - margin();
         }
         searchBox = new EditBox(font, searchX, top, Math.max(20, searchWidth), 18, text("search"));
-        searchBox.setMaxLength(20);
-        searchBox.setFilter(value -> value.matches("[+-]?\\d{0,19}"));
+        searchBox.setMaxLength(60);
         searchBox.setHint(text("search"));
         searchBox.setBordered(false);
         searchBox.setValue(query);
@@ -158,8 +162,9 @@ final class HistoryScreen extends FrostedScreen {
             }
             Entry entry = item.entry();
             int size = rowButtonWidth(), left = row.left() + row.width() - 8 - size * 3, top = row.top() + 11;
-            button(left, top, size, 18, text("replay_short"), () -> choose(entry, Action.REPLAY));
-            button(left + size + 2, top, size, 18, text("export_short"), () -> confirmExport(entry, false));
+            action(left, top, size, 18, text("replay_short"), Style.TEXT, () -> false, () -> choose(entry, Action.REPLAY))
+                    .setTooltip(Tooltip.create(text("replay")));
+            button(left + size + 2, top, size, 18, text(entry.favorite() ? "unfavorite" : "favorite"), () -> favorite(entry));
             button(left + (size + 2) * 2, top, size, 18, text("more"), () -> toggleDetails(entry));
         }
     }
@@ -169,11 +174,11 @@ final class HistoryScreen extends FrostedScreen {
         int top = pagerY() - DETAIL_HEIGHT, columns = 4;
         int size = (listWidth() - (columns - 1) * 2) / columns;
         List<Component> labels = List.of(text("retake"), text("variant"), text("copy"), text("lock"),
-                text(expanded.favorite() ? "unfavorite" : "favorite"), text("delete"), text("session_short"),
+                text("export_short"), text("delete"), text("session_short"),
                 text("close_details"));
         List<Runnable> actions = List.of(
                 () -> choose(expanded, Action.RETAKE), () -> choose(expanded, Action.VARIANT),
-                () -> copySeed(expanded), () -> lockSeed(expanded), () -> favorite(expanded),
+                () -> copySeed(expanded), () -> lockSeed(expanded), () -> confirmExport(expanded, false),
                 () -> confirmDelete(expanded), () -> confirmExport(expanded, true), () -> toggleDetails(expanded));
         for (int index = 0; index < labels.size(); index++) {
             action(listX() + (index % columns) * (size + 2), top + 28 + (index / columns) * 20, size, 18,
@@ -182,7 +187,7 @@ final class HistoryScreen extends FrostedScreen {
     }
 
     private void footer() {
-        button(margin(), footerY(), 58, Component.translatable("gui.back"), back);
+        button(margin(), footerY(), 58, Component.translatable("gui.done"), () -> minecraft.setScreen(null));
         button(width - margin() - 98, footerY(), 44, text("prev"), () -> turnPage(-1));
         button(width - margin() - 48, footerY(), 44, text("next"), () -> turnPage(1));
     }
@@ -213,7 +218,12 @@ final class HistoryScreen extends FrostedScreen {
     }
 
     private boolean matches(Entry entry) {
-        return (query.isEmpty() || HistoryRow.seed(entry).contains(query)) && inScope(entry, scope, selectedWorld);
+        if (!inScope(entry, scope, selectedWorld)) return false;
+        if (query.isEmpty() || HistoryRow.seed(entry).contains(query)) return true;
+        String term = query.toLowerCase(Locale.ROOT);
+        return HistoryRow.world(entry).toLowerCase(Locale.ROOT).contains(term)
+                || HistoryRow.title(entry).toLowerCase(Locale.ROOT).contains(term)
+                || entry.take().shots().stream().anyMatch(shot -> shot.caption() != null && shot.caption().toLowerCase(Locale.ROOT).contains(term));
     }
 
     private Category selectedCategory() {
@@ -436,7 +446,16 @@ final class HistoryScreen extends FrostedScreen {
 
     @Override public void onClose() {
         if (expanded != null) toggleDetails(expanded);
-        else back.run();
+        else minecraft.setScreen(null);
+    }
+
+    @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (!searchBox.isFocused() && (SomeCinematicsClient.SETTINGS.matches(keyCode, scanCode)
+                || SomeCinematicsClient.LIBRARY.matches(keyCode, scanCode))) {
+            minecraft.setScreen(null);
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override
@@ -446,12 +465,13 @@ final class HistoryScreen extends FrostedScreen {
         graphics.fill(searchBox.getX(), 41, searchBox.getX() + searchBox.getWidth(), 42, searchBox.isFocused() ? WARM : LINE);
         String heading = text("title").getString() + "  ·  "
                 + Component.translatable("some_cinematics.history.current_save", currentSave()).getString();
-        graphics.drawString(font, HistoryRow.clip(font, heading, width - margin() * 2), margin() + 4, 9, INK, false);
+        graphics.drawString(font, HistoryRow.clip(font, heading, width - margin() * 2 - 150), margin() + 4, 9, INK, false);
         if (!compact()) {
             graphics.fill(listX() - 4, 22, listX() - 3, pagerY(), LINE);
         }
         if (placed.isEmpty()) {
-            graphics.drawCenteredString(font, HistoryRow.clip(font, text(loading ? "loading" : "empty").getString(),
+            String empty = scope == CURRENT && query.isEmpty() ? "first" : "empty";
+            graphics.drawCenteredString(font, HistoryRow.clip(font, text(loading ? "loading" : empty).getString(),
                             listWidth() - 12),
                     listX() + listWidth() / 2, (listY() + listBottom()) / 2, 0x8899A6);
         }

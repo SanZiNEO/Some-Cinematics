@@ -1,6 +1,5 @@
 package com.immersivecinematics.some_cinematics.client;
 
-import com.immersivecinematics.some_cinematics.api.CaptureMode;
 import com.immersivecinematics.some_cinematics.generation.CaptureRequest;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
@@ -11,21 +10,21 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
 
 public final class SettingsScreen extends FrostedScreen {
-    private enum Page { CAPTURE, PREFERENCES, AUTO, CAMERA, TIMING }
+    private enum Page { PREFERENCES, AUTO, CAMERA, TIMING }
     private final CaptureSettings settings;
-    private final Consumer<CaptureMode> capture;
     private final Runnable history;
-    private Page page = Page.CAPTURE;
+    private final Runnable startIdle;
+    private Page page = Page.AUTO;
     private int left, top, span, rowHeight, cursor, footer;
     private EditBox idleEdit, radiusEdit, seedEdit;
     private EditBox introEdit, travelEdit, tourEdit, deathEdit, respawnEdit, afkEdit, sceneEdit;
     private Component error;
 
-    public SettingsScreen(CaptureSettings settings, Consumer<CaptureMode> capture, Runnable history) {
+    public SettingsScreen(CaptureSettings settings, Runnable history, Runnable startIdle) {
         super(SettingsLabels.text("title"));
         this.settings = settings;
-        this.capture = capture;
         this.history = history;
+        this.startIdle = startIdle;
     }
 
     @Override protected void init() {
@@ -36,22 +35,16 @@ public final class SettingsScreen extends FrostedScreen {
         footer = top + panelHeight - 24;
         cursor = top + 50;
         int rows = switch (page) {
-            case AUTO -> 6;
-            case TIMING -> 7;
+            case AUTO, TIMING -> 7;
             case CAMERA -> 4;
             default -> 5;
         };
         rowHeight = Math.min(36, (footer - cursor - 17) / rows);
-        int tab = span / 4;
-        action(left, top + 22, tab, 21, SettingsLabels.text("page.capture"), Style.TAB, () -> page == Page.CAPTURE, () -> show(Page.CAPTURE));
-        action(left + tab, top + 22, tab, 21, SettingsLabels.text("library"), Style.TAB, () -> false, () -> {
-            if (apply()) history.run();
-        });
-        action(left + 2 * tab, top + 22, tab, 21, SettingsLabels.text("page.auto"), Style.TAB, () -> page == Page.AUTO, () -> show(Page.AUTO));
-        action(left + 3 * tab, top + 22, span - 3 * tab, 21, SettingsLabels.text("preferences"), Style.TAB,
+        int tab = span / 2;
+        action(left, top + 22, tab, 21, SettingsLabels.text("page.auto"), Style.TAB, () -> page == Page.AUTO, () -> show(Page.AUTO));
+        action(left + tab, top + 22, span - tab, 21, SettingsLabels.text("preferences"), Style.TAB,
                 () -> page == Page.PREFERENCES || page == Page.CAMERA || page == Page.TIMING, () -> show(Page.PREFERENCES));
         switch (page) {
-            case CAPTURE -> home();
             case PREFERENCES -> {
                 link("advanced", Page.CAMERA);
                 link("timing", Page.TIMING);
@@ -64,46 +57,7 @@ public final class SettingsScreen extends FrostedScreen {
             case TIMING -> timing();
         }
         action(left + span - 68, footer, 68, 19, SettingsLabels.text("done"), Style.TEXT, () -> false, this::closeMenu);
-        if (page == Page.CAMERA || page == Page.TIMING) {
-            action(left, footer, 64, 19, Component.translatable("gui.back"), Style.TEXT, () -> false, this::onClose);
-        }
-    }
-
-    private void home() {
-        pair(CaptureMode.MANUAL, CaptureMode.ENTITY);
-        pair(CaptureMode.TOUR, CaptureMode.LIGHT);
-        pair(CaptureMode.GROUP, CaptureMode.DUEL);
-        pair(CaptureMode.RIDE, CaptureMode.CAVE);
-        pair(CaptureMode.WORLD_INTRO, CaptureMode.DIMENSION_INTRO);
-    }
-
-    private void pair(CaptureMode first, CaptureMode second) {
-        int half = (span - 6) / 2;
-        shot(first, left, half);
-        shot(second, left + half + 6, half);
-        cursor += rowHeight;
-    }
-
-    private void shot(CaptureMode mode, int start, int size) {
-        var label = SettingsLabels.mode(mode).copy();
-        boolean primary = mode == CaptureMode.MANUAL || mode == CaptureMode.ENTITY;
-        var key = mode == CaptureMode.MANUAL ? SomeCinematicsClient.CAPTURE : SomeCinematicsClient.SUBJECT;
-        if (primary && !key.isUnbound()) label.append("  ").append(key.getTranslatedKeyMessage());
-        var button = action(start, cursor, size, rowHeight - 3, label, primary ? Style.MAIN : Style.TILE, () -> false, () -> {
-            if (!apply()) return;
-            minecraft.setScreen(null);
-            capture.accept(mode);
-        });
-        if (minecraft.player == null) { button.active = false; return; }
-        String reason = null;
-        if (mode == CaptureMode.RIDE && !Subjects.passenger(minecraft.player)) reason = "passenger";
-        else if (mode != CaptureMode.RIDE && minecraft.player.isPassenger()) reason = "settings.dismount";
-        else if (mode == CaptureMode.ENTITY && Subjects.resolve(minecraft.player, mode, settings.radius, null) == null) reason = "no_target";
-        else if (mode == CaptureMode.GROUP && Subjects.resolve(minecraft.player, mode, settings.radius, null).members().size() < 2) reason = "settings.alone";
-        if (reason != null) {
-            button.active = false;
-            button.setTooltip(Tooltip.create(Component.translatable("some_cinematics." + reason)));
-        } else if (font.width(label) > size - (primary ? 45 : 28)) button.setTooltip(Tooltip.create(label));
+        action(left, footer, 64, 19, Component.translatable("gui.back"), Style.TEXT, () -> false, this::onClose);
     }
 
     private void link(String key, Page target) {
@@ -124,7 +78,7 @@ public final class SettingsScreen extends FrostedScreen {
             rebuildWidgets();
         });
         button.active = page != Page.AUTO || key.equals("auto.master") || settings.auto
-                && (!key.equals("auto.movie_travel") || settings.travel) && (!key.equals("auto.dream") || settings.death);
+                && (!key.equals("auto.movie_travel") || settings.travel) && (!key.equals("auto.dream") || settings.respawn);
         if (font.width(label) > size - 37) button.setTooltip(Tooltip.create(label));
     }
 
@@ -132,7 +86,12 @@ public final class SettingsScreen extends FrostedScreen {
         toggle("auto.master", () -> settings.auto, value -> settings.auto = value);
         int half = (span - 8) / 2;
         int right = left + half + 8;
-        toggle("auto.idle", () -> settings.idle, value -> settings.idle = value);
+        toggleAt(left, half, "auto.idle", () -> settings.idle, value -> settings.idle = value);
+        action(right, cursor, half, rowHeight, SettingsLabels.text("idle_now"), Style.ROW, () -> false, () -> {
+            minecraft.setScreen(null);
+            startIdle.run();
+        });
+        cursor += rowHeight;
         toggleAt(left, half, "auto.world_intro", () -> settings.worldIntro, value -> settings.worldIntro = value);
         toggleAt(right, half, "auto.dimension_intro", () -> settings.dimensionIntro, value -> settings.dimensionIntro = value);
         cursor += rowHeight;
@@ -140,8 +99,9 @@ public final class SettingsScreen extends FrostedScreen {
         toggleAt(right, half, "auto.movie_travel", () -> settings.movieTravel, value -> settings.movieTravel = value);
         cursor += rowHeight;
         toggleAt(left, half, "auto.death", () -> settings.death, value -> settings.death = value);
-        toggleAt(right, half, "auto.dream", () -> settings.dream, value -> settings.dream = value);
+        toggleAt(right, half, "auto.respawn", () -> settings.respawn, value -> settings.respawn = value);
         cursor += rowHeight;
+        toggle("auto.dream", () -> settings.dream, value -> settings.dream = value);
         toggleAt(left, half, "auto.sleep", () -> settings.sleep, value -> settings.sleep = value);
         toggleAt(right, half, "auto.rival", () -> settings.rival, value -> settings.rival = value);
     }
@@ -268,7 +228,7 @@ public final class SettingsScreen extends FrostedScreen {
             error = null;
             page = Page.PREFERENCES;
             rebuildWidgets();
-        } else closeMenu();
+        } else history.run();
     }
 
     @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
@@ -307,8 +267,8 @@ public final class SettingsScreen extends FrostedScreen {
             graphics.drawString(font, SettingsLabels.text("respawn"), left + 9, respawnEdit.getY() + 4, INK, false);
             graphics.drawString(font, SettingsLabels.text("afk_segment"), left + 9, afkEdit.getY() + 4, INK, false);
             graphics.drawString(font, SettingsLabels.text("scene"), left + 9, sceneEdit.getY() + 4, INK, false);
-        } else if (page == Page.CAPTURE || page == Page.AUTO && !settings.auto) {
-            var hint = SettingsLabels.text(page == Page.CAPTURE ? "hint" : "manual_only");
+        } else if (page == Page.AUTO && !settings.auto) {
+            var hint = SettingsLabels.text("manual_only");
             graphics.drawString(font, font.plainSubstrByWidth(hint.getString(), span - 18), left + 9, footer - 14, MUTED, false);
         }
         if (error != null) graphics.drawString(font, font.plainSubstrByWidth(error.getString(), span - 12), left + 6, footer - 14, 0xffffb2a3, false);

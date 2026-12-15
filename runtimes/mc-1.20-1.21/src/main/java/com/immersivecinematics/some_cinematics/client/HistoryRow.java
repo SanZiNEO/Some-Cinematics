@@ -32,13 +32,17 @@ final class HistoryRow {
             graphics.drawString(font, "★", textX, top + 8, GOLD);
             textX += font.width("★ ");
         }
-        String first = entry.take().shots().get(0).caption();
-        if (first == null || first.isBlank()) first = technique(entry);
-        String title = first + "  ·  " + mode(entry) + "  #" + entry.take().request().segment();
+        String title = title(entry);
         String summary = DATE.format(Instant.ofEpochMilli(entry.created())) + "  ·  "
                 + String.format(Locale.ROOT, "%.1f s", entry.take().duration()) + "  ·  " + world(entry);
         graphics.drawString(font, clip(font, title, textWidth - (textX - left - 6)), textX, top + 8, INK, false);
         graphics.drawString(font, clip(font, summary, textWidth), left + 6, top + 22, MUTED, false);
+    }
+
+    static String title(Entry entry) {
+        String first = entry.take().shots().get(0).caption();
+        if (first == null || first.isBlank()) first = technique(entry);
+        return first + "  ·  " + mode(entry) + "  #" + entry.take().request().segment();
     }
 
     private static String technique(Entry entry) {

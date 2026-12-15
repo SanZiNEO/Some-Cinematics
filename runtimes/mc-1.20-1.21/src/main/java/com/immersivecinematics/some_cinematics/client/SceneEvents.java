@@ -84,7 +84,7 @@ final class SceneEvents {
         boolean first = (joining || changedDimension) && markVisit(world, player, level);
         if (settings.auto) {
             if (!joining && (died || oldPlayer.isDeadOrDying())) {
-                if (settings.death && respawnRequested) queue(settings.dream ? CaptureMode.DREAM : CaptureMode.RESPAWN);
+                if (settings.respawn && respawnRequested) queue(settings.dream ? CaptureMode.DREAM : CaptureMode.RESPAWN);
             } else if (created && settings.worldIntro) {
                 queue(CaptureMode.WORLD_INTRO);
             } else if (changedDimension && first && settings.dimensionIntro) {

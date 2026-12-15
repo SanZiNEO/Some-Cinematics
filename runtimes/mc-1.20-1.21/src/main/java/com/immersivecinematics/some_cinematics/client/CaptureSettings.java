@@ -23,6 +23,7 @@ public final class CaptureSettings {
     public boolean travel = true;
     public boolean movieTravel = false;
     public boolean death = true;
+    public boolean respawn = true;
     public boolean dream = false;
     public boolean sleep = false;
     public boolean rival = false;
@@ -50,6 +51,7 @@ public final class CaptureSettings {
         try {
             var json = JsonParser.parseString(Files.readString(path, StandardCharsets.UTF_8)).getAsJsonObject();
             CaptureSettings settings = GSON.fromJson(json, CaptureSettings.class);
+            if (!json.has("respawn")) settings.respawn = settings.death;
             if (!json.has("timingVersion")) {
                 if (settings.deathSeconds == 12) settings.deathSeconds = (int) DurationProfile.DEFAULT.deathSeconds();
                 if (settings.respawnSeconds == 6) settings.respawnSeconds = DurationProfile.DEFAULT.respawnSeconds();

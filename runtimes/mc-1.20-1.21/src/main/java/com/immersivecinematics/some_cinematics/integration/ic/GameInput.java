@@ -40,7 +40,7 @@ public final class GameInput {
 
     public static void key(long window, int key, int scan, int action, int modifiers) {
         Minecraft client = Minecraft.getInstance();
-        if (action != GLFW.GLFW_PRESS || !focused(client) || window != client.getWindow().getWindow()
+        if (action != GLFW.GLFW_PRESS || key == GLFW.GLFW_KEY_PRINT_SCREEN || !focused(client) || window != client.getWindow().getWindow()
                 || key == GLFW.GLFW_KEY_LEFT_ALT || key == GLFW.GLFW_KEY_RIGHT_ALT
                 || key == GLFW.GLFW_KEY_LEFT_SUPER || key == GLFW.GLFW_KEY_RIGHT_SUPER
                 || key == GLFW.GLFW_KEY_TAB && (modifiers & GLFW.GLFW_MOD_ALT) != 0) return;

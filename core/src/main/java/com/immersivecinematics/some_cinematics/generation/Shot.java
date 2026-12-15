@@ -11,7 +11,7 @@ public record Shot(String id, double duration, List<CameraFrame> frames, String 
         this(id, duration, frames, caption, family, rig, null);
     }
 
-    public enum Source { WORLD, PLAYER, ENTITY, TANGENT, REVERSE, MANUAL }
+    public enum Source { WORLD, ACTIVATION, PLAYER, ENTITY, TANGENT, REVERSE, MANUAL }
 
     Director.View view(double fraction) {
         var frame = frames.get((int) Math.round(fraction * (frames.size() - 1)));

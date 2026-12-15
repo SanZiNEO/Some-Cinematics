@@ -29,7 +29,7 @@ public final class RailPreview {
         String name = shot.family();
         origin = shot.rig().origin();
         focus = shot.rig().focus();
-        cast = Visibility.cast(request, focus, name);
+        cast = focus == Shot.Source.ACTIVATION ? List.of() : Visibility.cast(request, focus, name);
         close = name.startsWith("subject_detail") || name.startsWith("portraitLock");
     }
 
