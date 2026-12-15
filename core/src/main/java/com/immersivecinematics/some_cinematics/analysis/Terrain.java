@@ -14,6 +14,7 @@ public final class Terrain {
     private final List<Structure> structures;
     private final Volume volume;
     private final Volume solids;
+    private final Volume foliage;
     private final BitSet openSky;
     private final BitSet waterCells;
     private final BitSet lavaCells;
@@ -29,6 +30,7 @@ public final class Terrain {
         structures = List.copyOf(snapshot.structures);
         volume = snapshot.volume;
         solids = snapshot.solids;
+        foliage = snapshot.foliage;
         enclosed = snapshot.enclosed;
         openSky = snapshot.openSky;
         waterCells = snapshot.waterCells;
@@ -108,7 +110,19 @@ public final class Terrain {
         }
         if (enclosed && volume != null) return !clear(worldX, worldY, worldZ);
         if (worldY >= column.floor && worldY < column.ceiling) return false;
-        return enclosed || worldY < column.canopy;
+        return enclosed || worldY < column.surface;
+    }
+
+    public boolean foliageAt(double worldX, double worldY, double worldZ) {
+        int east = (int) Math.floor(worldX), height = (int) Math.floor(worldY), south = (int) Math.floor(worldZ);
+        if (foliage != null && foliage.contains(east - centerX, height, south - centerZ)) {
+            int localX = east - centerX + foliage.width / 2, localZ = south - centerZ + foliage.width / 2;
+            return foliage.air.get(((height - foliage.baseY) * foliage.width + localZ) * foliage.width + localX);
+        }
+        Column column = at(east, south);
+        if (column == null || column.foliageMask == 0) return false;
+        int layer = column.canopy - 1 - height;
+        return layer >= 0 && layer < 32 && (column.foliageMask & (1 << layer)) != 0;
     }
 
     public boolean clear(double worldX, double worldY, double worldZ) {
@@ -146,7 +160,11 @@ public final class Terrain {
     public record Structure(String id, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {}
 
     public record Column(int floor, int ceiling, int surface, int water, int canopy, boolean sky,
-                         String biome, int built, int glow) {
+                         String biome, int built, int glow, int foliageMask) {
+        public Column(int floor, int ceiling, int surface, int water, int canopy, boolean sky,
+                      String biome, int built, int glow) {
+            this(floor, ceiling, surface, water, canopy, sky, biome, built, glow, 0);
+        }
         public Column(int floor, int ceiling, int surface, int water, int canopy, boolean sky) {
             this(floor, ceiling, surface, water, canopy, sky, null, 0, 0);
         }
@@ -161,6 +179,7 @@ public final class Terrain {
         private final List<Structure> structures = new ArrayList<>();
         private Volume volume;
         private Volume solids;
+        private Volume foliage;
         private BitSet openSky = new BitSet(), waterCells = new BitSet(), lavaCells = new BitSet();
         private final List<Light> lights = new ArrayList<>();
         private final List<Vista> vistas = new ArrayList<>();
@@ -199,6 +218,11 @@ public final class Terrain {
 
         public Builder solids(int baseY, int width, int height, BitSet occupied) {
             solids = new Volume(baseY, width, height, (BitSet) occupied.clone());
+            return this;
+        }
+
+        public Builder foliage(int baseY, int width, int height, BitSet cells) {
+            foliage = new Volume(baseY, width, height, (BitSet) cells.clone());
             return this;
         }
 

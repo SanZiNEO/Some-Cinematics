@@ -169,9 +169,11 @@ public final class CameraRails {
 
     private boolean blockedLine(Point eye, Point target) {
         int steps = Math.min(80, (int) Math.ceil(eye.distance(target) * 2.5));
+        double leaves = 0;
         for (int index = 1; index < steps; index++) {
             Point point = eye.mix(target, index / (double) steps);
-            if (terrain.occupied(point.x(), point.y(), point.z())) return true;
+            if (terrain.foliageAt(point.x(), point.y(), point.z())) leaves += eye.distance(target) / steps;
+            if (leaves > 1.6 || terrain.occupied(point.x(), point.y(), point.z())) return true;
         }
         return false;
     }

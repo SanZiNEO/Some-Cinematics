@@ -58,6 +58,16 @@ final class IcCameraModifier implements CameraModifier {
 
     boolean failed() { return failed; }
 
+    Shot blockedShot() { return failed && preview != null ? preview.shot : null; }
+
+    void resetClip() {
+        failed = false;
+        clipId = null;
+        preview = null;
+        original = output = null;
+        solver.reset();
+    }
+
     @Override public int modifierPriority() { return 1000; }
     @Override public int channelMask() { return CameraChannels.POSITION | CameraChannels.YAW | CameraChannels.PITCH; }
     @Override public ComposeMode composeMode() { return ComposeMode.ADD; }
@@ -68,7 +78,7 @@ final class IcCameraModifier implements CameraModifier {
         if (take == null || failed || world != Minecraft.getInstance().level) return false;
         CameraManager cameras = CameraManager.INSTANCE;
         PlaybackInstance active = cameras.activeInstance();
-        if (active == null || active.isEditorDriven() || cameras.isDirectControlWinner() || cameras.isEditorPlayback()
+        if (active == null || active.isStopping() || active.isEditorDriven() || cameras.isDirectControlWinner() || cameras.isEditorPlayback()
                 || !IcLocalPlayback.owns(active.scriptId(), active.instanceId())) return false;
         try {
             List<CameraLane> lanes = active.player().activeCameraLanes();

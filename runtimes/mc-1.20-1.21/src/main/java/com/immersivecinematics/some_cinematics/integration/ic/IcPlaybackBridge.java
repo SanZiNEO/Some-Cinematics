@@ -9,6 +9,8 @@ import com.immersivecinematics.immersive_cinematics.control.CompletionReason;
 import com.immersivecinematics.immersive_cinematics.control.ExitReason;
 import com.immersivecinematics.immersive_cinematics.control.FlightModeManager;
 import com.immersivecinematics.some_cinematics.generation.Take;
+import com.immersivecinematics.some_cinematics.generation.CameraMemory;
+import com.immersivecinematics.some_cinematics.SomeCinematics;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 
@@ -27,6 +29,7 @@ public final class IcPlaybackBridge implements PlaybackObserver {
     private boolean started;
     private CompletionReason ended;
     private double progress;
+    private String skippedClip;
 
     public IcPlaybackBridge(DoubleConsumer onFinish) {
         this.onFinish = onFinish;
@@ -124,6 +127,26 @@ public final class IcPlaybackBridge implements PlaybackObserver {
     public boolean finishedNaturally() { return ended == CompletionReason.FINISHED; }
     public boolean lostCamera() { return modifier.failed() && ended == null; }
 
+    public boolean skipBlocked(CameraMemory memory) {
+        var blocked = modifier.blockedShot();
+        if (blocked == null || instance == null || ended != null || cameras.activeInstance() != instance
+                || externalControl() || cameras.instances().size() != 1 || world != Minecraft.getInstance().level) return false;
+        double next = 0;
+        for (var shot : take.shots()) {
+            next += shot.duration();
+            if (shot != blocked) continue;
+            modifier.resetClip();
+            if (shot.id().equals(skippedClip)) return true;
+            skippedClip = shot.id();
+            memory.blocked(shot, take.request().segment());
+            SomeCinematics.LOGGER.info("SC skipping obstructed AFK clip {} in segment {}", shot.family(), take.request().segment());
+            instance.seekTo(next + 0.001);
+            progress = next;
+            return true;
+        }
+        return false;
+    }
+
     public boolean away() {
         if (take == null || !IcLocalPlayback.followsCamera()) return false;
         var request = take.request();
@@ -137,6 +160,7 @@ public final class IcPlaybackBridge implements PlaybackObserver {
     }
 
     private void clear() {
+        skippedClip = null;
         IcLocalPlayback.release(take.scriptId(), instanceId);
         modifier.clear();
         instanceId = null;

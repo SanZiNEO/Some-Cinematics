@@ -305,7 +305,7 @@ final class LandmarkCameras {
             if (terrain.enclosed() && !terrain.clear(eye.x(), eye.y(), eye.z())) return false;
             var column = at(eye);
             if (exterior && column == null && Math.hypot(eye.x() - player.x(), eye.z() - player.z()) > terrain.radius()) continue;
-            if (column == null || eye.y() < Math.max(column.canopy(), column.water()) + (exterior ? 2.15 : 0.6)
+            if (column == null || eye.y() < Math.max(column.surface(), column.water()) + (exterior ? 2.15 : 0.6)
                     || !column.sky() && column.ceiling() > column.surface() && eye.y() > column.ceiling() - 0.4) return false;
         }
         return true;

@@ -243,6 +243,7 @@ public final class SomeCinematicsClient {
         if (instance == null || instance.session == null) return;
         try {
             if (instance.playback.lostCamera()) {
+                if (instance.session.continuous && instance.playback.skipBlocked(instance.session.memory)) return;
                 instance.interrupt("lost_camera");
                 return;
             }
@@ -311,7 +312,7 @@ public final class SomeCinematicsClient {
             arrival = events.ready(player, moved);
         }
         if (client.screen != null || client.getOverlay() != null || !player.isAlive()) {
-            interrupt();
+            interrupt(player.isAlive() ? "screen" : "death");
             return;
         }
         if (GameInput.focused(client) && (configure || library || pressed || action != null)) {
@@ -360,7 +361,7 @@ public final class SomeCinematicsClient {
         if (finished == null) return;
         saveProgress(finished.seconds());
         if (!finished.completed() || session == null || !session.continuous
-                || session.upcoming == null || !session.upcoming.isDone()) interrupt();
+                || session.upcoming == null && session.sampler == null) interrupt(finished.completed() ? "complete" : "playback_ended");
     }
 
     private void saveProgress(double seconds) {

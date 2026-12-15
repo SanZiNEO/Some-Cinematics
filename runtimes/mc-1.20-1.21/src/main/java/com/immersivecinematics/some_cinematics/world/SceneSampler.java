@@ -42,6 +42,7 @@ public final class SceneSampler {
     private static final int LOCAL_WIDTH = 25;
     private static final int LOCAL_HEIGHT = 19;
     private final BitSet occupied = new BitSet();
+    private final BitSet foliage = new BitSet();
     private final int tunnelRadius;
     private static final int TUNNEL_HEIGHT = 33;
     private final int[] offsetXValues;
@@ -74,8 +75,11 @@ public final class SceneSampler {
 
     private static boolean belowSurface(ClientLevel level, int centerX, int centerZ, double originY) {
         var chunk = level.getChunkSource().getChunk(centerX >> 4, centerZ >> 4, ChunkStatus.FULL, false);
-        return chunk != null && heightmapTop(chunk, Heightmap.Types.MOTION_BLOCKING, centerX & 15, centerZ & 15,
-                level.getMinBuildHeight()) > originY + 16;
+        if (chunk == null) return false;
+        int top = heightmapTop(chunk, Heightmap.Types.MOTION_BLOCKING, centerX & 15, centerZ & 15, level.getMinBuildHeight());
+        var probe = new BlockPos.MutableBlockPos();
+        while (top > originY + 16 && CameraMaterial.permeable(blockAt(chunk, probe, centerX, top, centerZ))) top--;
+        return top > originY + 16;
     }
 
     private static boolean roofAbove(ClientLevel level, Vec3 origin) {
@@ -83,7 +87,7 @@ public final class SceneSampler {
         if (!level.hasChunkAt(position)) return false;
         for (int offset = 2; offset <= 16; offset++) {
             var state = level.getBlockState(position.above(offset));
-            if (state.blocksMotion() && !state.is(BlockTags.LEAVES)) return true;
+            if (CameraMaterial.barrier(state)) return true;
         }
         return false;
     }
@@ -123,6 +127,7 @@ public final class SceneSampler {
             if (horizon != null) horizon.finish(terrainBuilder);
             if (catalog != null) catalog.finish(terrainBuilder);
             terrainBuilder.solids(originBlockY - LOCAL_HEIGHT / 2, LOCAL_WIDTH, LOCAL_HEIGHT, occupied);
+            terrainBuilder.foliage(originBlockY - LOCAL_HEIGHT / 2, LOCAL_WIDTH, LOCAL_HEIGHT, foliage);
             int base = originBlockY - TUNNEL_HEIGHT / 2;
             if (!air.isEmpty()) terrainBuilder.volume(base, scanWidth, TUNNEL_HEIGHT, air).media(skyCells, waterCells, lavaCells);
             if (scanWidth > 0) LightClusters.isolated(emitters, centerX - scanWidth / 2, base, centerZ - scanWidth / 2,
@@ -171,8 +176,12 @@ public final class SceneSampler {
                 int localLayer = height - originBlockY + LOCAL_HEIGHT / 2;
                 boolean local = near && localLayer >= 0 && localLayer < LOCAL_HEIGHT;
                 if (!local && tunnelRadius == 0) continue;
-                boolean solid = !state.isAir() && !state.getCollisionShape(level, probe).isEmpty();
-                if (local && solid) occupied.set((localLayer * LOCAL_WIDTH + nearZ) * LOCAL_WIDTH + nearX);
+                boolean solid = !CameraMaterial.permeable(state) && !state.getCollisionShape(level, probe).isEmpty();
+                if (local) {
+                    int slot = (localLayer * LOCAL_WIDTH + nearZ) * LOCAL_WIDTH + nearX;
+                    if (solid) occupied.set(slot);
+                    else if (CameraMaterial.foliage(state)) foliage.set(slot);
+                }
                 if (tunnelRadius > 0 && !solid) {
                     air.set(index);
                     if (height > roof) skyCells.set(index);
@@ -188,7 +197,7 @@ public final class SceneSampler {
         int canopyBlockY = Integer.MIN_VALUE;
         int surfaceBlockY = Integer.MIN_VALUE;
         int waterBlockY = Integer.MIN_VALUE;
-        int built = 0, glow = 0;
+        int built = 0, glow = 0, foliageMask = 0;
         if (!underground && searchTopBlockY >= minBuildHeight) {
             int searchBottomBlockY = Math.max(minBuildHeight, searchTopBlockY - MAX_COLUMN_DESCENT + 1);
             for (int blockY = searchTopBlockY; blockY >= searchBottomBlockY; blockY--) {
@@ -197,10 +206,11 @@ public final class SceneSampler {
                     glow = Math.max(glow, blockState.getLightEmission());
                     built = Math.max(built, materials.computeIfAbsent(blockState, SceneSampler::material));
                 }
-                if (blockState.is(BlockTags.LEAVES)) {
+                if (CameraMaterial.foliage(blockState)) {
                     if (canopyBlockY == Integer.MIN_VALUE) {
                         canopyBlockY = blockY;
                     }
+                    foliageMask |= 1 << (canopyBlockY - blockY);
                     continue;
                 }
                 FluidState fluidState = blockState.getFluidState();
@@ -230,7 +240,7 @@ public final class SceneSampler {
         int layerBlockY = originBlockY;
         for (int step = 0; step <= MAX_ANCHOR_RISE; step++) {
             BlockState layerState = blockAt(chunk, probe, worldX, layerBlockY, worldZ);
-            if (!layerState.blocksMotion()) {
+            if (!CameraMaterial.barrier(layerState)) {
                 break;
             }
             if (layerBlockY + 1 >= maxBuildHeight) {
@@ -239,10 +249,10 @@ public final class SceneSampler {
             layerBlockY++;
         }
         BlockState layerState = blockAt(chunk, probe, worldX, layerBlockY, worldZ);
-        if (layerState.blocksMotion()) {
+        if (CameraMaterial.barrier(layerState)) {
             if (underground) return null;
             return new Terrain.Column(layerBlockY + 1, layerBlockY, surface, water, canopy, false,
-                    biome(chunk, worldX, Math.max(surface, water), worldZ), built, glow);
+                    biome(chunk, worldX, Math.max(surface, water), worldZ), built, glow, foliageMask);
         }
 
         int floorBlockY = Integer.MIN_VALUE;
@@ -250,7 +260,7 @@ public final class SceneSampler {
         for (int blockY = layerBlockY - 1; blockY >= lowestFloorBlockY; blockY--) {
             BlockState below = blockAt(chunk, probe, worldX, blockY, worldZ);
             if (underground && water == Terrain.DRY && below.getFluidState().is(FluidTags.WATER)) water = blockY + 1;
-            if (below.blocksMotion()) {
+            if (CameraMaterial.barrier(below)) {
                 if (underground && catalog != null) {
                     built = materials.computeIfAbsent(below, SceneSampler::material);
                     glow = below.getLightEmission();
@@ -263,7 +273,7 @@ public final class SceneSampler {
         int ceilingBlockY = Integer.MIN_VALUE;
         int highestCeilingBlockY = Math.min(searchTopBlockY, layerBlockY + MAX_LOCAL_CEILING_RISE);
         for (int blockY = layerBlockY + 1; blockY <= highestCeilingBlockY; blockY++) {
-            if (blockAt(chunk, probe, worldX, blockY, worldZ).blocksMotion()) {
+            if (CameraMaterial.barrier(blockAt(chunk, probe, worldX, blockY, worldZ))) {
                 ceilingBlockY = blockY;
                 break;
             }
@@ -293,7 +303,7 @@ public final class SceneSampler {
         }
         boolean sky = !underground && ceilingBlockY == Integer.MIN_VALUE && layerBlockY >= surface - 1;
         return new Terrain.Column(floor, ceiling, surface, water, canopy, sky,
-                biome(chunk, worldX, underground ? layerBlockY : Math.max(surface, water), worldZ), built, glow);
+                biome(chunk, worldX, underground ? layerBlockY : Math.max(surface, water), worldZ), built, glow, foliageMask);
     }
 
     private String biome(LevelChunk chunk, int worldX, int height, int worldZ) {

@@ -8,6 +8,8 @@ import com.immersivecinematics.some_cinematics.generation.Director.View;
 import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.DoubleFunction;
 
@@ -49,6 +51,20 @@ public final class CameraMemory {
     private record Exposure(Image image, int phase, double end, double duration, int points) {}
     record Recall(double novelty, double penalty, boolean cooling) {}
     private final ArrayDeque<Exposure> history = new ArrayDeque<>();
+    private final Map<String, Integer> blockedUntil = new HashMap<>();
+
+    public synchronized void blocked(Shot shot, int segment) {
+        var decision = shot.decision();
+        if (decision == null) return;
+        blockedUntil.entrySet().removeIf(entry -> entry.getValue() < segment);
+        blockedUntil.put(decision.scene(), segment + 6);
+        blockedUntil.put(decision.candidate(), segment + 15);
+    }
+
+    synchronized boolean blocked(Image image, int segment) {
+        return blockedUntil.getOrDefault(image.scene(), -1) >= segment
+                || blockedUntil.getOrDefault(image.candidate(), -1) >= segment;
+    }
     private double clock;
     private double intensity;
     private int credit;

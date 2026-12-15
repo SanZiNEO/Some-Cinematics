@@ -101,6 +101,7 @@ final class PointPool {
         for (Candidate option : candidates) {
             if (!eligible(mode, option)) continue;
             Image image = CameraMemory.inspect(option, terrain, request.aspect());
+            if (mode == CaptureMode.AFK && memory.blocked(image, request.segment())) continue;
             Recall recall = memory.recall(image, phase);
             Type type = Type.of(option, mode);
             double length = 0;
@@ -121,6 +122,7 @@ final class PointPool {
             if (request.previous().contains(option.family() + "_" + option.place())) quality -= 1.5;
             quality += random.nextDouble(-0.55, 0.55);
             double seconds = (limit + type.min) * 0.7;
+            if (type != Type.DISTANT) quality += VisibilityProfile.foliageScore(terrain, option.path(), seconds, length);
             var card = new Card(option, image, type, limit, quality, recall,
                     motion(option, seconds, 0), motion(option, seconds, 0.96), length);
             groups.computeIfAbsent(type, ignored -> new HashMap<>()).computeIfAbsent(image.scene(), ignored -> new ArrayList<>()).add(card);

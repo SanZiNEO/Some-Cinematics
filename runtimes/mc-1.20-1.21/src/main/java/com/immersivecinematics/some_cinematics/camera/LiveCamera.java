@@ -18,6 +18,7 @@ public final class LiveCamera {
         double clearFraction(Vec3 from, Vec3 to, double radius);
         boolean loaded(Vec3 eye);
         boolean obstructed(Vec3 eye, Vec3 target);
+        default boolean foliage(Vec3 point) { return false; }
     }
 
     private final Space space;
@@ -26,6 +27,7 @@ public final class LiveCamera {
     private final Vec3[] predicted = new Vec3[STEPS + 1];
     private Vec3 lastSafe, previousEye, goal = Vec3.ZERO, preferred = Vec3.ZERO;
     private double lastLocal, nextPlan, releaseAt, hiddenTime, stalled;
+    private double leafTime, crossingUntil;
     private int samples;
 
     public LiveCamera(Space space) {
@@ -37,12 +39,13 @@ public final class LiveCamera {
         lastSafe = previousEye = null;
         goal = preferred = Vec3.ZERO;
         lastLocal = nextPlan = releaseAt = hiddenTime = stalled = 0;
+        leafTime = crossingUntil = 0;
         Arrays.fill(desired, 0);
         spring.reset();
         spring.step(0, 0, desired, correction);
     }
 
-    public boolean stalled() { return stalled > 0.85; }
+    public boolean stalled() { return stalled > 0.85 || leafTime > 1.25; }
 
     public Vec3 correct(RailPreview rail, double local, Vec3 eye, Vec3 view,
                         Vec3 targetShift, Vec3 anchorVelocity) {
@@ -72,16 +75,17 @@ public final class LiveCamera {
         double baseTravel = previousEye == null ? 0 : eye.distanceTo(previousEye);
         previousEye = eye;
         lastLocal = local;
-        double limit = Math.min(baseTravel, 28 * delta) + 4.5 * delta;
+        double limit = baseTravel + 4.5 * delta;
         double distance = lastSafe.distanceTo(wanted);
         if (distance > limit && distance > 1e-8) wanted = lastSafe.lerp(wanted, limit / distance);
-        double clear = space.clearFraction(lastSafe, wanted, RADIUS);
+        double clear = local < crossingUntil ? 1 : space.clearFraction(lastSafe, wanted, RADIUS);
         Vec3 safe = clear >= 1 ? wanted : lastSafe.lerp(wanted, clear);
         if (clear < 1 && goal.lengthSqr() > 1e-6) {
             Vec3 slide = safe.add(goal.normalize().scale(Math.min(3.2 * delta, limit * (1 - clear))));
             safe = safe.lerp(slide, space.clearFraction(safe, slide, RADIUS));
         }
         stalled = clear < 1 && safe.distanceToSqr(lastSafe) < 1e-6 ? stalled + delta : 0;
+        leafTime = space.foliage(safe) ? leafTime + delta : Math.max(0, leafTime - 3 * delta);
         lastSafe = safe;
         return safe;
     }
@@ -101,6 +105,7 @@ public final class LiveCamera {
     private Vec3 plan(RailPreview rail, double local, Vec3 eye, Vec3 view,
                       Vec3 targetShift, Vec3 velocity) {
         double duration = rail.shot.duration();
+        if (local < crossingUntil) return Vec3.ZERO;
         Vec3 shift = eye.subtract(rail.position(local));
         double horizon = Math.min(2.1, Math.max(0, duration - local));
         double step = horizon / STEPS;
@@ -129,8 +134,23 @@ public final class LiveCamera {
             double urgency = Mth.clamp((0.7 + 0.23 * speed) / (0.4 + reach) + (1.9 - impact) * 0.6, 0.05, 1);
             Vec3 offset = bypass(side, collision);
             if (offset != null) return offset.scale(urgency);
+            if (impact < 0.22 && goal.lengthSqr() < 0.01 && speed > 3) {
+                for (int index = collision; index <= samples && index * step - impact <= 0.36; index++) {
+                    Vec3 exit = predicted[index];
+                    if (eye.distanceTo(exit) - reach > 1.8) break;
+                    if (space.clearFraction(exit, exit, RADIUS + 0.09) == 1) {
+                        crossingUntil = local + index * step;
+                        return Vec3.ZERO;
+                    }
+                }
+            }
             if (goal.lengthSqr() > 0) return goal;
             return motion.normalize().scale(-Math.min(1.5, urgency * speed * 0.36));
+        }
+        Vec3 side = view.cross(UP).normalize();
+        double exposure = step * leafSamples(Vec3.ZERO);
+        if (exposure > 0.55) {
+            return clearCanopy(side, step, exposure);
         }
         if (rail.cast.isEmpty()) return Vec3.ZERO;
         if (velocity.lengthSqr() > 0 && rail.origin == rail.focus) {
@@ -138,7 +158,6 @@ public final class LiveCamera {
                 predicted[index] = predicted[index].subtract(velocity.scale(Math.min(0.9, index * step)));
             }
         }
-        Vec3 side = view.cross(UP).normalize();
         double cover = obstruction(rail, eye, targetShift, local);
         hiddenTime = cover > 0.29 ? hiddenTime + INTERVAL : Math.max(0, hiddenTime - INTERVAL * 1.6);
         int near = Math.min(samples, 3), far = Math.min(samples, 6);
@@ -159,6 +178,28 @@ public final class LiveCamera {
             }
         }
         return offset;
+    }
+
+    private int leafSamples(Vec3 offset) {
+        int count = 0;
+        for (int index = 1; index <= samples; index++) {
+            if (space.foliage(predicted[index].add(offset))) count++;
+        }
+        return count;
+    }
+
+    private Vec3 clearCanopy(Vec3 side, double step, double cost) {
+        Vec3 best = Vec3.ZERO;
+        for (Vec3 axis : new Vec3[]{UP, side, side.reverse(), UP.reverse()}) {
+            for (double distance = 0.75; distance <= 3.75; distance += 0.75) {
+                Vec3 offset = axis.scale(distance);
+                double score = leafSamples(offset) * step + distance * 0.16 + (1 - axis.dot(preferred)) * 0.22;
+                if (score + 0.1 >= cost || !clears(axis, distance, Math.max(2, samples / 2), samples)) continue;
+                cost = score;
+                best = offset;
+            }
+        }
+        return best;
     }
 
     private Vec3 bypass(Vec3 side, int collision) {

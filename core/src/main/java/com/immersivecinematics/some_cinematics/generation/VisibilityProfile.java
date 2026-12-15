@@ -13,6 +13,23 @@ record VisibilityProfile(String intent, double score, double change, double wate
     private static final int STEPS = 12;
     private record Reading(double clarity, double cover, double water, boolean submerged) {}
 
+    static double foliageScore(Terrain terrain, DoubleFunction<View> path, double seconds, double length) {
+        int steps = Math.min(80, Math.max(16, (int) Math.ceil(length * 2)));
+        double exposure = 0, longest = 0, run = 0;
+        for (int index = 0; index < steps; index++) {
+            double progress = (index + 0.5) / steps;
+            Point eye = path.apply(progress).eye();
+            if (!terrain.foliageAt(eye.x(), eye.y(), eye.z())) {
+                run = 0;
+                continue;
+            }
+            run += seconds / steps;
+            longest = Math.max(longest, run);
+            exposure += (0.35 + Visibility.importance(progress, false)) * seconds / steps;
+        }
+        return -Math.min(7, 1.1 * Math.max(0, exposure - 0.38) + 1.7 * Math.max(0, longest - 0.5));
+    }
+
     static boolean applicable(Candidate option) {
         return !option.family().startsWith("distant") && (option.box() != null || option.category() == CaptureMode.LIGHT
                 || option.category() == CaptureMode.CAVE || option.family().equals("reveal"));
@@ -74,10 +91,12 @@ record VisibilityProfile(String intent, double score, double change, double wate
         for (int side = -1; side <= 1; side++) {
             Point aim = focus.offset(angle + Math.PI / 2, width * 0.23 * side, box == null ? 0 : box.height() * 0.12);
             double step = (1 - thickness / distance) / count;
+            double leaves = 0;
             for (int index = 0; index < count; index++) {
                 Point sample = eye.mix(aim, (index + 0.5) * step);
                 if (terrain.at((int) Math.floor(sample.x()), (int) Math.floor(sample.z())) == null) return null;
-                if (terrain.occupied(sample.x(), sample.y(), sample.z())) {
+                if (terrain.foliageAt(sample.x(), sample.y(), sample.z())) leaves += distance * step;
+                if (leaves > 1.6 || terrain.occupied(sample.x(), sample.y(), sample.z())) {
                     blocked++;
                     break;
                 }

@@ -1,11 +1,15 @@
 package com.immersivecinematics.some_cinematics.camera;
 
 import com.immersivecinematics.some_cinematics.world.CaveBounds;
+import com.immersivecinematics.some_cinematics.world.CameraMaterial;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
@@ -29,10 +33,21 @@ public final class CameraSweep implements Shapes.DoubleLineConsumer, LiveCamera.
         return level.getChunkSource().hasChunk(Mth.floor(eye.x) >> 4, Mth.floor(eye.z) >> 4);
     }
 
+    @Override public boolean foliage(Vec3 point) {
+        return loaded(point) && CameraMaterial.foliage(level.getBlockState(cell.set(point.x, point.y, point.z)));
+    }
+
     @Override public boolean obstructed(Vec3 eye, Vec3 target) {
         var player = Minecraft.getInstance().player;
         return player != null && level.clip(new ClipContext(eye, target, ClipContext.Block.VISUAL,
-                ClipContext.Fluid.NONE, player)).getType() != HitResult.Type.MISS;
+                ClipContext.Fluid.NONE, player) {
+            private int leaves;
+
+            @Override public VoxelShape getBlockShape(BlockState state, BlockGetter world, BlockPos position) {
+                if (CameraMaterial.foliage(state)) return ++leaves >= 3 ? Shapes.block() : Shapes.empty();
+                return CameraMaterial.permeable(state) ? Shapes.empty() : super.getBlockShape(state, world, position);
+            }
+        }).getType() != HitResult.Type.MISS;
     }
 
     @Override public double clearFraction(Vec3 from, Vec3 to, double radius) {
@@ -52,7 +67,7 @@ public final class CameraSweep implements Shapes.DoubleLineConsumer, LiveCamera.
                 if (!level.getChunkSource().hasChunk(east >> 4, south >> 4)) return 0;
                 for (int height = Math.max(bounds.bottom(), minY - 1); height <= maxY; height++) {
                     var state = level.getBlockState(cell.set(east, height, south));
-                    if (state.isAir()) continue;
+                    if (CameraMaterial.permeable(state)) continue;
                     state.getCollisionShape(level, cell).forAllBoxes(this);
                     if (fraction <= 0) return 0;
                 }
