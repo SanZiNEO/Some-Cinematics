@@ -1,111 +1,172 @@
-# Some Cinematics
+<h1 align="center">Some Cinematics</h1>
 
-Some Cinematics（SC）是 [ImmersiveCinematics](https://modrinth.com/mod/immersivecinematics)（IC）的摄影附属。你可以在自己的存档里按一下键拍摄，也可以在安全处停手，让镜头沿河岸、山脊或群系交界移动。喜欢的片段可以回放，或导出为能在 ICE 里继续编辑的 IC 脚本。
+<p align="center">
+  <strong>English</strong> · <a href="README_CN.md">简体中文</a>
+</p>
 
-## 安装与试拍
+<p align="center">
+  <img src="https://img.shields.io/badge/Minecraft-1.20.1-49764c.svg" alt="Minecraft 1.20.1" />
+  <img src="https://img.shields.io/badge/loader-Forge%20%7C%20Fabric-596680.svg" alt="Forge or Fabric" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-397365.svg" alt="MIT license" /></a>
+</p>
 
-SC `0.1.0` 适用于 Minecraft 1.20.1 和 Java 17，依赖 IC 0.4.0 或更高版本。单人存档自动启用远处勘景。联机时服务器和观看者都要安装 IC，服务器加装 SC 后可勘察远处的群系与结构，其他玩家无需安装 SC。
+**What if Minecraft had cinematics?**
 
-1. 在客户端的 `mods/` 中放入同一加载器的 IC 和 SC。Forge 选 `SomeCinematics-forge-…jar`，Fabric 选 `SomeCinematics-fabric-…jar` 并安装 Fabric API。无需 ICE、外部脚本或单独安装 `api`、`core` 包。
-2. 进入存档，找个安全的位置，按 `V` 拍自己和周围。再按一次、转头或移动即可结束。`F2` 可以截图。
-3. 按 `K` 或输入 `/sc` 打开菜单，进入 **作品库**。即使中途停止，也能取回已经开播的整段原稿。
+In a lot of games, the first time you enter a city, the camera sweeps over the walls to show you the streets, the rooftops, and the towers in the distance.
 
-默认按 `J` 拍准星所指的实体。镜头可以跟着实体移动，也可以固定机位看向它。已有存档可能沿用自己的键位，在 **控制 → Some Cinematics** 中查看或重绑。按键冲突时可直接用指令。
+In Minecraft, the first time you came here, **there was no city.**
 
-拍摄时，环境音和生物声的位置与方向跟随镜头。结束拍摄后，听觉回到玩家视角。作品库回放和新导出的 IC 脚本也使用相机听者。
+You put a crafting table by the river. The stone bridge, the lanterns along the street, the row of houses on the hill? You built those later, one block at a time.
 
-## 在原地试镜
+**Some Cinematics gives that world its own cutscenes.** Built on ImmersiveCinematics, it frames shots around the terrain, buildings, and creatures nearby when you enter a new dimension, go AFK, die, or respawn.
 
-```text
-/sc preview dimension
-/sc preview mountain 7382916405
-```
+No scripts to write or cameras to set up. Just play Minecraft as you always have.
 
-第一条在当前维度预览抵达片头。镜头从附近切到选中的群系和结构，最后回到玩家视线。玩家留在原地，首次到访机会仍保留。第二条按指定摄影种子试拍附近的山体。找不到对应景物时会提示，可以换个地点再试。
+[Install and try it](#install-and-try-it) · [Automatic scenes](#automatic-scenes) · [Film a scene](#film-a-scene) · [Replays and favorites](#replays-and-favorites) · [Settings and troubleshooting](#settings-and-troubleshooting) · [Feedback and contributions](#feedback-and-contributions)
 
-在洞口、封闭洞厅或下界试试 `/sc preview cave`。相机会沿连通的空腔穿行，遇到弯道提前转向。下界及其他带顶维度按洞穴取景。水和岩浆可以连通路径，勘景优先选择视野清楚的空气区域，含水方块仍保留自身碰撞。没有服务端勘景时，维度片头使用附近的景物。
+## Automatic scenes
 
-在火把、灯笼或小片岩浆附近输入 `/sc preview light`，可以试拍独立的发光方块。相连的大片光源会被跳过。沿河镜头使用河道骨架和河宽选择控制点，按 IC 原生曲线滑行。播放时，相机会提前避开障碍，人物镜头允许短暂的前景遮挡。
+### The opening shot
 
-在沉船附近试试 `/sc preview water`。水深和空间合适时，镜头可以从远处推进、从水面下潜、沿轮廓侧移或拉远。SC 根据沿途水体、遮挡和主体大小估计画面变化，不修改亮度、水雾或光影设置。
+That first tree can wait.
 
-`/sc preview <类别> [摄影种子]` 支持 Tab 补全。省略类别默认播放 `dimension`，指定的种子只用于本次拍摄。
+When you create a single-player world and spawn somewhere safe, leave the controls alone for a moment. The camera might rise above the treetops to reveal a river valley on the other side of the hill. By the time you're back in control, you might already know where you want to build.
 
-| 类别 | 画面 |
-|---|---|
-| `dimension`、`dimension_intro` | 同一段维度抵达片头，结尾还镜 |
-| `world_intro`、`travel` | 存档片头、旅行抵达镜头 |
-| `biome`、`edge` | 群系巡览、只沿群系交界掠过 |
-| `structure`、`building` | 注册结构、按可见方块推断的建筑。通常按空间选取远、中、近景，水下目标也可选择连续运镜 |
-| `cave`、`still` | 沿洞道穿行、在选中的机位静观风景 |
-| `light` | 注视附近的独立光源 |
-| `mountain`、`valley` | 山峰环绕或山脊横移、沿谷底穿行 |
-| `water`、`river`、`shore`、`lake` | 综合水景、河流、岸线、开阔水面 |
-| `portrait`、`tour`、`afk` | 人物、周边风景巡览、单段挂机摄影 |
+### While you're away
 
-在 **拍摄** 页可以直接选择合影、强敌亮相、随行、存档片头和维度片头。对应指令为 `/sc group`、`/sc duel`、`/sc ride`、`/sc world_intro`、`/sc dimension_intro`。随行仅供乘客使用。`/sc shot` 拍准星目标，`/sc shot @s` 拍自己和附近，`/sc tour` 巡览风景，`/sc again` 再拍一版，`/sc stop` 结束拍摄。
+You leave a stack of iron smelting and go get a glass of water. When you come back, there's the bridge you cross every day. Only now you're seeing it from water level.
 
-## 自动演出与偏好
+After 45 seconds of inactivity in a safe spot, the camera starts exploring and tries to avoid places you've just seen. Type `/sc afk` to start right away. Move, turn, or type `/sc stop` to get back to playing.
 
-在 **自动演出** 页关闭总开关即可仅手动拍摄。**偏好 → 摄影与计时** 调整取景、闲置时间和种子，**偏好 → 演出时长** 可分别设置片头、旅行、巡览、死亡、重生、挂机单段和其他场景。原版暂停设置依然生效。恢复键鼠操作会结束挂机摄影，坐标变化本身不算操作。切到后台时，仅鼠标经过游戏窗口不会结束 AFK。远景期间不依赖玩家脚下的地形判断活动，受伤、死亡或其他剧情接管仍会中断摄影。
+### Through the portal
 
-挂机摄影分轮分配点数。镜头类型和现场条件决定可用点数，点数影响镜头时长与运动范围。同一场挂机会记住近期拍过的主体、路径和视野，减少只换角度的重复镜头。可拍内容有限时，旧景仍可能再次出现。
+Your first glimpse of the Nether might be a wall of netherrack. From a little farther out, you can see the whole ledge stretching into a sea of lava.
 
-摄影机可短暂穿过树叶、红树根和玻璃。长时间陷入树冠时会优先调整机位；如果仍无法继续，挂机摄影会跳过这一镜，暂时避开失败的地点和路线，不需要重新等待闲置计时。
+Each dimension gets an intro on your first visit if you arrive safely and haven't started moving. Return trips use a brief transition by default. For a longer look around, enable **Long travel** under **Settings → Auto**.
 
-近景逐列勘察，外围按距离和方向抽样已加载区块。在单人世界或装有 SC 的服务器上，挂机、巡览和片头还会参考服务端提供的群系与结构。远处区块随 IC 相机正常加载，切入时可能暂时看不到完整地形。
+### Death and respawn
 
-| 时机 | 默认行为 |
-|---|---|
-| 安全闲置 | 45 秒后自动观景，挂机段持续续播且尽量不复用地点。恢复操作后重新计时 |
-| 新建本地存档、首次跨入维度 | 落点安全且还没开始操作时播放 90 秒片头，可在 60–120 秒之间配置。错过后可手动重拍，重连不补播 |
-| 传送门 | 默认短转场，可开启电影旅行。Waystones 专用联动待实现 |
-| 死亡与重生 | 默认用 3 秒从死亡地点拉远，临近结束时显示原版死亡菜单，Esc 可提前进入菜单。点击重生后，按服务端实际落点分段俯冲，默认 2.6 秒。空间不足时减少段数。极限模式与立即重生规则沿用原版流程 |
-| 睡眠、地图战前演出 | 默认关闭。睡眠需实际跳夜；战前演出需地图适配明确通知，遇见强敌不会自行切镜 |
+Before the familiar death screen appears, the camera slowly pulls back from where you fell, giving this adventure a closing shot. It lasts three seconds by default. Press `Esc` to open the menu early.
+
+You decide when to come back. Choose **Respawn** and the camera dives toward your spawn point in a series of quick cuts, bringing you back to your own perspective. Hardcore and immediate respawn keep their vanilla behavior.
+
+## Film a scene
+
+**Remember that crafting table by the river?**
+
+Once the city is built, stand where you placed it. Press `K`, choose **Film → More → Save intro**, and select **Start filming**. Give your city the opening scene it couldn't have on day one.
+
+Or try a different subject:
+
+- **Follow the river.** Stand on the bank, choose **Film → Sites & water → River**, and set **Duration (s)** to `15`. Listen to how the sound of flowing water shifts as the camera moves.
+- **Follow your pet.** Point your crosshair at your cat and press `J`. Let the cat take the lead for a change.
+- **Step into the frame.** Stand in front of a build you just finished and press `V` to put yourself in the shot.
+
+You can also open **Film** with `/sc shot`. Choose any whole number of seconds from 5 to 120 without changing the timing of automatic scenes. Your screenshot key (`F2` by default) and `Print Screen` won't interrupt the shot.
 
 <details>
-<summary>配置文件与默认值</summary>
+<summary>Browse all 24 filming modes</summary>
 
-游戏目录下的 `config/some_cinematics.json`：
+| Category | Modes |
+| --- | --- |
+| People | Film yourself, Film subject, Portrait, Group, Rival reveal, Ride-along |
+| Scenery | Scenic tour, Biome tour, Biome border, Mountain, Valley, Cave flight |
+| Sites & water | Registered structure, Building, Waterscape, River, Shore, Open water |
+| More | Light study, Still views, Save intro, Dimension intro, Travel, AFK preview |
 
-| 设置 | 默认值 | 用途 |
-|---|---|---|
-| `auto`、`idle`、`idleSeconds` | `true`、`true`、`45` | 自动总开关、闲置观景、闲置秒数（5–3600） |
-| `radius`、`preference` | `48`、`BALANCED` | 近景精扫半径（24–96 格，不限制远景）、取景偏好（均衡、`PORTRAIT` 偏人物、`SCENERY` 偏风景） |
-| `introSeconds`、`travelSeconds`、`tourSeconds` | `90`、`18`、`45` | 片头（60–120）、旅行（8–40）、巡览（20–90）秒数 |
-| `deathSeconds`、`respawnSeconds` | `3`、`2.6` | 死亡（1–15）、重生（1–8，支持一位小数）秒数 |
-| `afkSegmentSeconds`、`sceneSeconds` | `30`、`15` | 挂机单段（15–60）、其他场景（8–30）秒数 |
-| `lockedSeed` | 留空 | 摄影种子，支持有符号 64 位整数，清空恢复随机 |
-| `worldIntro`、`dimensionIntro`、`title` | 均为 `true` | 新存档片头、维度片头、片名 |
-| `travel`、`movieTravel` | `true`、`false` | 旅行转场、电影旅行 |
-| `death`、`dream` | `true`、`false` | 死亡与重生、床边梦醒 |
-| `sleep`、`rival` | 均为 `false` | 睡眠、地图战前演出 |
-| `reducedMotion`、`letterbox` | 均为 `false` | 减少动态、电影黑边 |
+**Ride-along** is for passengers only. **AFK preview** plays one take. For continuous viewing, choose **Settings → Auto → Start AFK now**.
 
 </details>
 
-## 作品库与导出
+## Replays and favorites
 
-用 `/sc library` 按世界、收藏或种子找到作品。展开一场挂机拍摄，选中某一段，点 **更多** 查看坐标、游戏时间、种子和播放进度。
+**A replay saves the camera moves, not a video.** Before you start building, film the river and press `F2` when you like the view. Once the bridge is finished, play the take from the same spot and grab another screenshot. Same camera move, but now there's a bridge in the frame.
 
-| 想要的结果 | 操作 |
-|---|---|
-| 保留当时的镜头和剪辑点 | **原稿重播**。轨道不变，天气、实体和临场避障取决于当前世界 |
-| 用相同条件再拍一次 | **同种复拍**。沿用记录中的摄影种子和取景基准，重新勘景 |
-| 换一套镜头 | **换一版**。沿用原拍摄请求，换种子重新编排 |
-| 发给朋友或交给 ICE | **导出** 单段 JSON 或 **整场导出** 仍留存的各段和 `manifest.json`，不是视频 |
+Press `K` or type `/sc` to see takes from your current world. Select **Star** to keep a take when older entries are cleared. Switch to **All takes** and you can even try the same camera move on a different river in another world.
 
-重播和复拍需回到同一存档、同一维度、原拍摄点 4 格以内。绑定实体的镜头还要找到原目标。浏览、收藏和导出不限地点。新作品保存在 `some_cinematics/history/v2/`，开发版旧记录保留在原目录，不会出现在新作品库。每个世界普通记录最多 48 段或 12 MiB，收藏不参与轮转。导出目录为 `some_cinematics/exports/`，分享前检查坐标、片名和主体 UUID。
+| What you want to do | Choose |
+| --- | --- |
+| Replay the original camera path and timing from here | **Play** |
+| Scout this location again with the original camera seed and duration | **More → Retake here** |
+| Keep the mode and duration but try a different seed | **More → New take** |
 
-## 从源码构建
+<details>
+<summary>Where are takes stored? How do I export them for editing?</summary>
 
-使用 JDK 17 和 Node.js 20+。首次构建需要联网下载 Gradle 8.8 和依赖。多个 JDK 并存时可设置 `JAVA_HOME_17`。
+SC stores takes in `some_cinematics/history/v2/` in your game directory. Each world keeps up to 48 unstarred takes or 12 MiB, whichever limit comes first. Starred takes don't count toward either limit.
 
-```sh
+Choose **More → JSON** to save the original IC script to `some_cinematics/exports/` for editing in [ImmersiveCinematics Editor](https://github.com/SanZiNEO/ImmersiveCinematicsEditor). **Session** exports all remaining takes from the session along with `manifest.json`. Check coordinates, titles, and subject UUIDs before sharing.
+
+</details>
+
+## Install and try it
+
+Some Cinematics (SC) `0.1.0` runs on Minecraft `1.20.1` with Java `17`. Use Forge `47.x` or Fabric Loader `0.16.10` or later.
+
+1. Put **ImmersiveCinematics** (IC `0.4.0` or later) and **Some Cinematics** in your `mods/` folder. Choose both JARs for the same loader. On Fabric, add **Fabric API** too.
+2. Enter a world. If an intro is playing, let it finish or turn to skip it. Stand still in a safe spot and tap `V`. The camera frames you and your surroundings. Move or turn to stop filming.
+3. Press `K` to open **Replays**, then select **Play** next to your new take to see the shot again.
+
+**Multiplayer:** Install IC on the server and clients. Only players who want cutscenes need SC. Installing SC on the server as well lets the camera scout distant biomes and structures. Single-player worlds already support this.
+
+## Settings and troubleshooting
+
+Press `K` and choose **Settings**. Under **Auto**, toggle idle viewing, death, and respawn separately, or turn off **Automatic scenes** to film only when you choose.
+
+- Sensitive to camera movement? Enable **Preferences → Reduced motion**.
+- Want a longer wait before the camera takes over? Set **Idle seconds** under **Preferences → Camera and timing**.
+- Prefer shorter intros or a quicker respawn? Adjust each duration under **Preferences → Scene timing**.
+
+| Problem | Likely cause | What to try |
+| --- | --- | --- |
+| `K` doesn't open Replays | A conflicting or custom key binding | Type `/sc` or find **Some Cinematics** under **Controls → Key Binds**. |
+| No idle scene after 45 seconds | The game is paused, a control is held, or you're in danger | Check **Idle viewing**, close any menus, and release the controls in a safe spot. |
+| SC can't find a river or building | Nothing nearby fits the selected mode | Move closer to the subject or try **Scenic tour**. |
+| Part of a distant view is missing at first | The chunks are still loading | Give the game a moment to load the terrain around the camera. |
+
+<details>
+<summary>Configuration file and defaults</summary>
+
+SC saves your preferences in `config/some_cinematics.json` in your game directory. All durations are in seconds.
+
+| Fields | Defaults | Purpose |
+| --- | --- | --- |
+| `auto`, `idle`, `idleSeconds` | `true`, `true`, `45` | Automatic scenes, idle viewing, and idle delay (5–3600) |
+| `worldIntro`, `dimensionIntro`, `title` | All `true` | New world intro, first dimension visit, and title display |
+| `travel`, `movieTravel` | `true`, `false` | Travel transitions and the longer travel sequence |
+| `death`, `respawn`, `dream` | `true`, `true`, `false` | Death, respawn, and a bedside wake-up instead of the respawn dive |
+| `sleep`, `rival` | Both `false` | Sleep transition when the night skips and a rival intro triggered by a compatible map |
+| `reducedMotion`, `letterbox` | Both `false` | Reduced camera motion and cinematic bars |
+| `radius` | `48` | Nearby search radius (24–96 blocks), not a limit on distant views |
+| `preference` | `BALANCED` | Balanced framing, or favor people (`PORTRAIT`) or scenery (`SCENERY`) |
+| `lockedSeed` | Unset | Fix the camera seed to a signed 64-bit integer. Clear it to randomize. |
+| `introSeconds`, `travelSeconds`, `tourSeconds` | `90`, `18`, `45` | Intro (60–120), long travel (8–40), and scenic tour (20–90) |
+| `deathSeconds`, `respawnSeconds` | `3`, `2.6` | Death (1–15) and respawn (1–8, one decimal place) |
+| `afkSegmentSeconds`, `sceneSeconds` | `30`, `15` | Each AFK take (15–60) and other scenes (8–30) |
+
+</details>
+
+## Feedback and contributions
+
+Report a problem on [GitHub Issues](https://github.com/SanZiNEO/Some-Cinematics/issues). Include your game, loader, IC, and SC versions, the steps to reproduce it, and what you expected to see compared with what happened.
+
+<details>
+<summary>Build from source and contribute</summary>
+
+Use JDK `17` and Node.js `20` or later. Run these commands from the repository root. The first build needs internet access for Gradle and dependencies. If you have multiple JDKs, set `JAVA_HOME_17` to your JDK 17 directory.
+
+```text
 node scripts/build-target.mjs --list
 node scripts/build-target.mjs all
 ```
 
-`all` 构建共享模块和已启用的平台包，产物在 `dist/`。可改为 `core`、`forge-1.20.1` 或 `fabric-1.20.1` 单独构建。遇到问题可[提交 Issue](https://github.com/SanZiNEO/Some-Cinematics/issues)，附上加载器、版本、复现操作和预期画面。
+The first command lists the [build targets](targets.json). The second builds all enabled targets. Install only the SC JAR for your loader from `dist/`:
 
-[构建目标](targets.json) · [MIT 许可证](LICENSE)
+- Forge: `SomeCinematics-forge-1.20.1-0.1.0.jar`
+- Fabric: `SomeCinematics-fabric-1.20.1-0.1.0.jar`
+
+Open an issue before making a large change. Fork the repository and work on a separate branch. Before opening a pull request, build both targets and try filming and replaying a take in game. Describe the change, the loader you tested, and how to verify the result.
+
+</details>
+
+Maintained by [ShanZhi](https://github.com/SanZiNEO). Built on [ImmersiveCinematics](https://github.com/SanZiNEO/ImmersiveCinematics). Licensed under the [MIT License](LICENSE).
