@@ -75,7 +75,6 @@
   "some_cinematics.settings.auto.dream": "床边梦醒：%s",
   "some_cinematics.settings.auto.sleep": "睡眠转场：%s",
   "some_cinematics.settings.auto.rival": "地图战前演出：%s",
-  "some_cinematics.settings.auto.loading": "加载转场：%s",
   "some_cinematics.settings.auto.title": "片名：%s",
   "some_cinematics.settings.mode.manual": "拍摄自己",
   "some_cinematics.settings.mode.entity": "拍摄目标",

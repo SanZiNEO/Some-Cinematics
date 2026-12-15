@@ -12,7 +12,6 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 
@@ -221,22 +220,6 @@ final class SceneEvents {
             int depth = Math.round(height * 0.065f * (client.player.isUsingItem() ? 0.6f : client.player.spinningEffectIntensity));
             graphics.fill(0, 0, width, depth, 0x99201832);
             graphics.fill(0, height - depth, width, height, 0x99201832);
-        }
-    }
-
-    void loading(GuiGraphics graphics) {
-        if (!settings.auto || !settings.loading) return;
-        int width = graphics.guiWidth(), height = graphics.guiHeight();
-        int margin = height / 9;
-        graphics.fillGradient(0, 0, width, margin, 0xe5081019, 0x00081019);
-        graphics.fillGradient(0, height - margin, width, height, 0x00081019, 0xe5081019);
-        int length = width / 5;
-        double phase = settings.reducedMotion ? 0 : Math.sin(Util.getMillis() / 850.0);
-        int left = (int) ((width - length) * (0.5 + 0.5 * phase));
-        graphics.fill(left, height - 2, left + length, height, 0xdd69dec4);
-        if (settings.title && client.getSingleplayerServer() != null) {
-            String name = client.getSingleplayerServer().getWorldData().getLevelName();
-            graphics.drawCenteredString(client.font, Component.literal(client.font.plainSubstrByWidth(name, width - 32)), width / 2, height - 17, 0xffe8f2f0);
         }
     }
 }

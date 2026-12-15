@@ -10,7 +10,6 @@
     "scene.PositionMixin",
     "scene.RemoteViewMixin",
     "scene.RespawnMixin",
-    "scene.LoadingScreenMixin",
     "scene.DeathMenuMixin",
     "scene.DeathButtonsMixin",
     "ic.CameraManagerMixin",

@@ -132,9 +132,7 @@ public final class SettingsScreen extends FrostedScreen {
         toggle("auto.master", () -> settings.auto, value -> settings.auto = value);
         int half = (span - 8) / 2;
         int right = left + half + 8;
-        toggleAt(left, half, "auto.idle", () -> settings.idle, value -> settings.idle = value);
-        toggleAt(right, half, "auto.loading", () -> settings.loading, value -> settings.loading = value);
-        cursor += rowHeight;
+        toggle("auto.idle", () -> settings.idle, value -> settings.idle = value);
         toggleAt(left, half, "auto.world_intro", () -> settings.worldIntro, value -> settings.worldIntro = value);
         toggleAt(right, half, "auto.dimension_intro", () -> settings.dimensionIntro, value -> settings.dimensionIntro = value);
         cursor += rowHeight;

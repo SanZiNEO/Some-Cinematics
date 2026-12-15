@@ -26,7 +26,6 @@ public final class CaptureSettings {
     public boolean dream = false;
     public boolean sleep = false;
     public boolean rival = false;
-    public boolean loading = true;
     public boolean title = true;
     public int radius = 48;
     public boolean reducedMotion = false;

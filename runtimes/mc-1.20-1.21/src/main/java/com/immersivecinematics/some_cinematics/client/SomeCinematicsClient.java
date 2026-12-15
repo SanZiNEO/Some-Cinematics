@@ -243,10 +243,6 @@ public final class SomeCinematicsClient {
         return instance != null && window == instance.client.getWindow().getWindow() && instance.death.skip();
     }
 
-    public static void loading(GuiGraphics graphics) {
-        if (instance != null) instance.events.loading(graphics);
-    }
-
     public static void hud(GuiGraphics graphics) {
         if (instance != null && !instance.playback.occupied()) instance.events.hud(graphics);
     }
