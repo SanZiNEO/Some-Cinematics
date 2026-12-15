@@ -131,6 +131,61 @@ final class LandmarkCameras {
             String scale = fill > 0.9 ? "Near" : fill > 0.6 ? "Medium" : "Wide";
             composeExterior(results, family + scale, category, label, center, place, box, score, lens, fill, random);
         }
+        if (!family.startsWith("distant") && !terrain.enclosed()
+                && (category == CaptureMode.STRUCTURE || category == CaptureMode.BUILDING)) {
+            depthViews(results, category, text(label), center, place, box, score);
+        }
+    }
+
+    private void depthViews(List<Candidate> results, CaptureMode category, String label, Point center, String place,
+                            Framing.Box box, double score) {
+        var column = at(center);
+        if (column == null || column.water() < center.y() + 2 || column.water() <= column.surface()) return;
+        double surface = column.water();
+        Point focus = center.lift(Math.min(box.height() * 0.15, (surface - center.y()) * 0.3));
+        double depth = surface - focus.y();
+        double height = Math.min(surface - 1.2, focus.y() + Math.min(depth * 0.6, 2 + box.height() * 0.24));
+        double lens = Math.max(52, Math.min(69, 50 + box.length() * 0.65));
+        int start = new SplittableRandom(seed ^ place.hashCode()).split().nextInt(12);
+        for (int attempt = 0; attempt < 12; attempt++) {
+            double angle = box.axis() + (start + attempt * 5) * Math.PI / 6;
+            double edge = box.edge(angle);
+            double margin = Math.max(3, Math.min(6, box.height() * 0.55));
+            double near = edge + margin;
+            double travel = Math.min(16, 8 + box.length() * 0.24);
+            Point end = focus.offset(angle, near, height - focus.y());
+            Point far = end.offset(angle, travel, Math.min(0.6, (surface - height) * 0.3));
+            Point side = far.offset(angle + Math.PI / 2, direction * 3.5, 0);
+            DoubleFunction<View> push = progress -> new View(side.mix(end, progress), focus, lens, 0);
+            if (!still && !openWater(push, false)) continue;
+            if (!still) {
+                results.add(new Candidate("depthApproach", place, category, label, score, push, box));
+                results.add(new Candidate("depthRetreat", place, category, label, score, progress -> push.apply(1 - progress), box));
+                Point above = new Point(side.x(), surface + 3.5, side.z());
+                DoubleFunction<View> dive = progress -> new View(above.mix(end, progress), focus, lens, 0);
+                if (openWater(dive, true)) results.add(new Candidate("depthDive", place, category, label, score, dive, box));
+            }
+            Point veil = end.mix(far, 0.75);
+            DoubleFunction<View> drift = progress -> new View(veil.offset(angle + Math.PI / 2,
+                    (progress - 0.5) * direction * (still ? 0.6 : 7), 0), focus, lens, 0);
+            if (openWater(drift, false)) results.add(new Candidate("depthDrift", place, category, label, score, drift, box));
+            else if (still) continue;
+            return;
+        }
+    }
+
+    private boolean openWater(DoubleFunction<View> path, boolean crossesSurface) {
+        boolean entered = false;
+        for (int step = 0; step <= 32; step++) {
+            Point eye = path.apply(step / 32.0).eye();
+            var column = at(eye);
+            if (column == null || eye.y() <= column.canopy() + 0.7 || column.water() <= column.surface()
+                    || terrain.occupied(eye.x(), eye.y(), eye.z())) return false;
+            boolean wet = terrain.waterAt(eye.x(), eye.y(), eye.z());
+            if ((crossesSurface && step == 0 && wet) || (!wet && (!crossesSurface || entered))) return false;
+            entered |= wet;
+        }
+        return entered;
     }
 
     private void composeExterior(List<Candidate> results, String family, CaptureMode category, String label, Point center,

@@ -116,7 +116,7 @@ public final class Director {
             case SLEEP -> returnToPlayer(1.4);
             case BUILDING, STRUCTURE -> {
                 scout();
-                exteriorPreview();
+                exteriorPreview(memory, atmosphere);
             }
             default -> {
                 scout();
@@ -166,12 +166,18 @@ public final class Director {
         }
     }
 
-    private void exteriorPreview() {
+    private void exteriorPreview(CameraMemory memory, CameraMemory.Atmosphere atmosphere) {
         var best = candidates.stream().filter(option -> option.matches(mode)).max(Comparator.comparingDouble(Candidate::score))
                 .orElseThrow(() -> new NoSubject(mode));
+        var alternatives = candidates.stream().filter(option -> option.matches(mode) && option.place.equals(best.place)).toList();
+        if (alternatives.stream().anyMatch(option -> option.family.startsWith("depth"))) {
+            var brain = new Brain(request, memory, terrain, rails, random("director"), atmosphere.phase());
+            shots.addAll(brain.compose(alternatives, durations.sceneSeconds()));
+            return;
+        }
         for (String size : List.of("Wide", "Medium", "Near")) {
-            for (Candidate candidate : candidates) {
-                if (!candidate.matches(mode) || !candidate.place.equals(best.place) || !candidate.family.endsWith(size)) continue;
+            for (Candidate candidate : alternatives) {
+                if (!candidate.family.endsWith(size)) continue;
                 boolean hold = size.equals("Medium");
                 View fixed = candidate.path.apply(0.5);
                 String name = candidate.family + "_" + candidate.place + (hold ? "_still" : "");
