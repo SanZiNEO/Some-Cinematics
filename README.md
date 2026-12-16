@@ -32,11 +32,19 @@ That first tree can wait.
 
 When you create a single-player world and spawn somewhere safe, leave the controls alone for a moment. The camera might rise above the treetops to reveal a river valley on the other side of the hill. By the time you're back in control, you might already know where you want to build.
 
+<p align="center">
+  <img src="docs/media/scenes/new-world.gif" width="480" alt="World creation and accelerated loading, followed by the opening shot above a birch forest" />
+</p>
+
 ### While you're away
 
 You leave a stack of iron smelting and go get a glass of water. When you come back, there's the bridge you cross every day. Only now you're seeing it from water level.
 
 After 45 seconds of inactivity in a safe spot, the camera starts exploring and tries to avoid places you've just seen. Type `/sc afk` to start right away. Move, turn, or type `/sc stop` to get back to playing.
+
+<p align="center">
+  <img src="docs/media/scenes/afk-view.gif" width="480" alt="The idle player's view switches to a camera tour of a desert village" />
+</p>
 
 ### Through the portal
 
@@ -44,11 +52,19 @@ Your first glimpse of the Nether might be a wall of netherrack. From a little fa
 
 Each dimension gets an intro on your first visit if you arrive safely and haven't started moving. Return trips use a brief transition by default. For a longer look around, enable **Long travel** under **Settings → Auto**.
 
+<p align="center">
+  <img src="docs/media/scenes/nether-intro.gif" width="480" alt="Starting the Nether dimension intro from the Film menu above a lava lake" />
+</p>
+
 ### Death and respawn
 
 Before the familiar death screen appears, the camera slowly pulls back from where you fell, giving this adventure a closing shot. It lasts three seconds by default. Press `Esc` to open the menu early.
 
 You decide when to come back. Choose **Respawn** and the camera dives toward your spawn point in a series of quick cuts, bringing you back to your own perspective. Hardcore and immediate respawn keep their vanilla behavior.
+
+<p align="center">
+  <img src="docs/media/scenes/death-respawn.gif" width="480" alt="The camera pulls back to the death screen, then dives to the respawn point in a birch forest" />
+</p>
 
 ## Film a scene
 
@@ -77,6 +93,12 @@ You can also open **Film** with `/sc shot`. Choose any whole number of seconds f
 **Ride-along** is for passengers only. **AFK preview** plays one take. For continuous viewing, choose **Settings → Auto → Start AFK now**.
 
 </details>
+
+<p align="center">
+  <img src="docs/media/scenes/iron-golem.gif" width="480" alt="An over-the-shoulder shot cuts to a close-up of the village iron golem" />
+  <br />
+  <em>People → Rival reveal</em>
+</p>
 
 ## Replays and favorites
 
